@@ -2,6 +2,35 @@ import { openRoomActions } from './helpers/room-actions';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+test('dashboard feedback actions fit their labels and share a row', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('http://127.0.0.1:3005/?screen=dashboard');
+  await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send feedback' });
+  await expect(dialog.getByRole('link', { name: 'Privacy' })).toBeVisible();
+  await expect(dialog).not.toContainText('Sentry');
+
+  const actions = dialog.locator('.feedback-actions');
+  for (const width of [1024, 320]) {
+    await page.setViewportSize({ width, height: 568 });
+    expect(await actions.evaluate(footer => {
+      const buttons = Array.from(footer.querySelectorAll('button'));
+      const bounds = buttons.map(button => button.getBoundingClientRect());
+      return {
+        aligned: bounds[0].top === bounds[1].top,
+        fits: buttons.every(button => {
+          const text = document.createRange();
+          text.selectNodeContents(button);
+          const label = text.getBoundingClientRect();
+          const buttonBounds = button.getBoundingClientRect();
+          return label.left >= buttonBounds.left && label.right <= buttonBounds.right;
+        }),
+        visible: bounds.every(rect => rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight),
+      };
+    })).toEqual({ aligned: true, fits: true, visible: true });
+  }
+});
+
 test('feedback explains attachments, preserves drafts, and sends nothing on cancel', async ({ page }, testInfo) => {
   let reports = 0;
   await page.route(/https:\/\/(?:[^/]+\.ingest\.us\.sentry\.io|sentry\.invalid)\//, route => { reports++; return route.fulfill({ status: 200, json: {} }); });

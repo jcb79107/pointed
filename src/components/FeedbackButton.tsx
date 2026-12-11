@@ -103,9 +103,9 @@ export function FeedbackButton({ compact = false }: { compact?: boolean }) {
         <p>Replay is off by default. You can start a recording, reproduce the problem, then reopen feedback to attach up to the last minute. Text is masked; forms and sensitive content are blocked. Nothing is uploaded until you send it.</p>
         {recording ? <label className="feedback-replay-choice"><input type="checkbox" checked={includeReplay} onChange={event => setIncludeReplay(event.target.checked)} />Attach my recording</label> : <button type="button" className="button button-secondary" disabled={startingRecording} onClick={() => void record()}>{startingRecording ? "Loading recorder…" : "Start recording to reproduce a problem"}</button>}
         </details>
-        <p id={noticeId}>Your feedback and attachments go to the maintainer through Sentry. Review attachments for private information. <Link href="/privacy" target="_blank">Privacy</Link></p>
+        <p id={noticeId} className="feedback-notice">Feedback goes to the maintainer. Check attachments for private information. <Link href="/privacy" target="_blank">Privacy</Link></p>
         {error && <p role="alert">{error} <Link href="/support" target="_blank">Help</Link></p>}
-        <div className="feedback-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void cancel()}>Cancel</button><button type="submit" className="button button-primary" disabled={busy || startingRecording}>{busy ? "Sending…" : "Send feedback"}</button></div>
+        <div className="feedback-actions"><button type="button" className="button button-ghost" disabled={busy} onClick={() => void cancel()}>Cancel</button><button type="submit" className="button button-primary" disabled={busy || startingRecording}>{busy ? "Sending…" : "Send feedback"}</button></div>
       </form>
     </dialog>
   </span>;
