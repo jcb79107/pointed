@@ -860,7 +860,7 @@ code {
   font-weight: 800;
 }
 
-.header-user div {
+.header-user > div {
   display: grid;
   gap: 2px;
 }
@@ -875,7 +875,8 @@ code {
   font-weight: 700;
 }
 
-.header-user button {
+.header-user > form > button,
+.header-user .feedback-control > button {
   display: grid;
   width: 34px;
   height: 34px;
@@ -887,7 +888,8 @@ code {
   cursor: pointer;
 }
 
-.header-user button:hover {
+.header-user > form > button:hover,
+.header-user .feedback-control > button:hover {
   background: white;
 }
 
@@ -2538,7 +2540,7 @@ code {
   gap: 7px;
 }
 
-.room-actions button {
+.room-actions button:where(:not(.feedback-dialog button)) {
   flex-shrink: 0;
   white-space: nowrap;
   display: inline-flex;
@@ -3753,7 +3755,7 @@ body {
   background: #2563eb;
 }
 
-.room-actions button {
+.room-actions button:where(:not(.feedback-dialog button)) {
   border-color: var(--line);
   border-radius: 6px;
   background: white;
@@ -4054,7 +4056,7 @@ body {
   font-size: 11px;
 }
 
-.room-actions button {
+.room-actions button:where(:not(.feedback-dialog button)) {
   font-size: 12px;
 }
 
@@ -4329,7 +4331,7 @@ body {
   color: var(--muted);
 }
 
-:root[data-theme="dark"] .room-actions button,
+:root[data-theme="dark"] .room-actions button:where(:not(.feedback-dialog button)),
 :root[data-theme="dark"] .vote-cards button,
 :root[data-theme="dark"] .final-values button,
 :root[data-theme="dark"] .facilitator-wait {
@@ -7136,12 +7138,12 @@ h3,
   color: var(--ink-subtle);
 }
 
-.room-actions button,
+.room-actions button:where(:not(.feedback-dialog button)),
 .shortcut-help-button,
 .vote-cards button,
 .final-values button,
 .facilitator-wait,
-:root[data-theme="dark"] .room-actions button,
+:root[data-theme="dark"] .room-actions button:where(:not(.feedback-dialog button)),
 :root[data-theme="dark"] .vote-cards button,
 :root[data-theme="dark"] .final-values button,
 :root[data-theme="dark"] .facilitator-wait {
@@ -7151,7 +7153,7 @@ h3,
   color: var(--ink);
 }
 
-.room-actions button:hover,
+.room-actions button:where(:not(.feedback-dialog button)):hover,
 .vote-cards button:hover:not(:disabled),
 .final-values button:hover:not(:disabled) {
   border-color: var(--hairline-strong);
@@ -8638,15 +8640,28 @@ h3,
 .feedback-control > button { min-width: 36px; min-height: 36px; }
 .feedback-fallback { position: absolute; z-index: 50; top: calc(100% + 8px); right: 0; width: 230px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-size: 13px; box-shadow: 0 4px 16px #0002; }
 
-.feedback-dialog { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.5rem; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); overflow-y: auto; }
+.feedback-dialog { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.5rem; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); font-size: 14px; font-weight: 400; overflow-y: auto; }
 .feedback-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .feedback-dialog form, .feedback-dialog label { display: grid; gap: .5rem; }
 .feedback-dialog form { gap: 1rem; }
-.feedback-dialog h2 { margin: 0; font-size: 1.4rem; }
+.feedback-dialog h2 { margin: 0; font-size: 1.4rem; font-weight: 600; }
+.feedback-dialog summary { cursor: pointer; }
 .feedback-dialog input, .feedback-dialog textarea { width: 100%; min-width: 0; padding: .65rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; }
 .feedback-dialog p { margin: 0; font-size: .85rem; line-height: 1.5; }
 .feedback-dialog p a { text-decoration: underline; }
-.feedback-actions { display: flex; justify-content: flex-end; gap: .75rem; }
+.feedback-dialog .feedback-notice { color: var(--ink-subtle); }
+.feedback-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .5rem;
+  padding: .75rem 0;
+  background: var(--panel);
+}
+.feedback-actions .button { min-height: 44px; white-space: nowrap; }
 
 .feedback-dialog .button-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .feedback-dialog .button-primary:hover:not(:disabled) { background: var(--blue-hover); }
@@ -8769,7 +8784,6 @@ body:has(.landing-shell) > .analytics-choice .button { background: #18191a; colo
 .search-scope a { text-decoration: underline; }
 .elapsed-help { margin: 0 0 8px; }
 .room-actions-toggle, .jump-to-voting { display: none; }
-.feedback-actions { position: sticky; bottom: -24px; background: var(--panel); padding: 12px 0; z-index: 1; }
 .slack-invite-control { position: relative; }
 .slack-invite-control > [role="status"], .slack-invite-control > [role="alert"] { position: absolute; right: 0; top: 100%; z-index: 30; width: min(280px, calc(100vw - 32px)); padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 @media (max-width: 700px) {
@@ -8780,7 +8794,7 @@ body:has(.landing-shell) > .analytics-choice .button { background: #18191a; colo
   .room-actions-toggle { display: block; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
   .room-header .room-actions { display: none; }
   .room-header .room-actions.actions-expanded { display: flex; grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; padding: 12px 0 4px; gap: 8px; }
-  .room-header .room-actions > button, .room-header .room-actions .button { min-height: 44px; }
+  .room-header .room-actions > button, .room-header .room-actions .button:where(:not(.feedback-dialog .button)) { min-height: 44px; }
   .room-header .room-actions .delete-session-button { border-left: 1px solid var(--line); margin-left: auto; }
   .room-header .room-actions .copy-invite-button { width: auto; padding: 0 12px; font-size: 13px; }
   .jump-to-voting { display: block; position: sticky; top: 0; z-index: 10; width: 100%; min-height: 44px; padding: 10px 16px; background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); text-align: left; }
