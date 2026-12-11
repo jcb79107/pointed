@@ -48,6 +48,23 @@ await writeFile(
   path.join(dir, "src/app/api/fixture-snapshot/route.ts"),
   'import { demoSnapshot } from "@/fixture";\nexport function GET() { return Response.json({ snapshot: demoSnapshot }); }\n',
 );
+await mkdir(path.join(dir, "src/app/privacy"), { recursive: true });
+await copyFile(
+  path.join(root, "src/app/privacy/page.tsx"),
+  path.join(dir, "src/app/privacy/page.tsx"),
+);
+const invitePath = "src/app/s/[code]/page.tsx";
+const invite = await readFile(path.join(root, invitePath), "utf8");
+await mkdir(path.dirname(path.join(dir, invitePath)), { recursive: true });
+await writeFile(
+  path.join(dir, invitePath),
+  invite
+    .replace('import { getCurrentUser } from "@/lib/auth";', 'const getCurrentUser = async () => null;')
+    .replace(
+      'import { getPublicSessionPreview } from "@/lib/sessions";',
+      'const getPublicSessionPreview = async (code) => code === "fixture-invite" ? { title: "Fixture pointing session", teamName: "Test workspace", issueCount: 3 } : null;',
+    ),
+);
 // The isolated fixture omits server modules; the real app is typechecked separately.
 await writeFile(path.join(dir, "next.config.mjs"),
   'export default { typescript: { ignoreBuildErrors: true } };');
@@ -55,7 +72,7 @@ const production = Boolean(process.env.UI_TEST_PRODUCTION);
 const options = {
   cwd: dir,
   stdio: "inherit",
-  env: { PATH: process.env.PATH, HOME: process.env.HOME, TZ: "UTC", NODE_ENV: production ? "production" : "development" },
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, TZ: "UTC", NEXT_PUBLIC_CLARITY_PROJECT_ID: process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID, NODE_ENV: production ? "production" : "development" },
 };
 const next = path.join(root, "node_modules/.bin/next");
 if (production) {
