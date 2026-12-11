@@ -41,7 +41,8 @@ test('Clarity requires consent, remembers decline, and stops on withdrawal', asy
   await expect.poll(() => requests).toBe(1);
   await expect.poll(() => page.evaluate(() => (window as unknown as { clarityCalls: unknown[][] }).clarityCalls)).toContainEqual(['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }]);
   await terms.getByRole('link', { name: 'Privacy and how we use your data' }).click();
-  const preferences = page.getByRole('complementary', { name: 'Session analytics' });
+  await expect(page).toHaveURL('http://127.0.0.1:3005/privacy');
+  const preferences = page.locator('article').getByRole('complementary', { name: 'Session analytics' });
   await expect(preferences.getByRole('status')).toContainText('on');
   await preferences.getByRole('button', { name: 'Turn off analytics' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { clarityCalls: unknown[][] }).clarityCalls)).toContainEqual(['stop']);
