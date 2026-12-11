@@ -9,7 +9,7 @@ There is no private API key in the client. Removing the value and rebuilding
 removes the controls and integration.
 
 `SessionAnalytics` loads the vendor script only after explicit consent. Declining
-persists locally. The notice stays in document flow so it does not cover room controls.
+persists locally. The signed-out invite card offers the choice in Session terms. Signing in does not grant consent.
 The Privacy article exposes the choice again beside its analytics explanation. Withdrawal sends
 consent denial and stops capture; it does not erase already uploaded data.
 Storage failures do not grant permission. Cross-tab changes are respected.

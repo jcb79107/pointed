@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { Brand } from "@/components/Brand";
 import { JoinSession } from "@/components/JoinSession";
+import { SessionAnalytics } from "@/components/SessionAnalytics";
 import { getCurrentUser } from "@/lib/auth";
 import { getPublicSessionPreview } from "@/lib/sessions";
 
@@ -51,8 +52,12 @@ export default async function JoinPage({
           >
             <LogIn size={18} /> Sign in with Linear <ArrowRight size={18} />
           </a>
-          <p><Link href="/privacy">Privacy and how we use your data</Link></p>
-          <small>Votes stay private until reveal. Your facilitator saves the agreed estimate to Linear.</small>
+          <details className="session-terms">
+            <summary>Session terms</summary>
+            <p>Votes stay private until reveal. Your facilitator saves the agreed estimate to Linear.</p>
+            <SessionAnalytics />
+            <p><Link href="/privacy">Privacy and how we use your data</Link></p>
+          </details>
         </section>
       </main>
     );
