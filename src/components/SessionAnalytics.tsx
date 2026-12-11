@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
-import Link from "next/link";
 
 const storageKey = "pointed-session-analytics";
 const changeEvent = "pointed-analytics-change";
+const projectId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
+const analyticsEnabled = Boolean(projectId && /^[a-z0-9]+$/.test(projectId));
+
 type Choice = "allowed" | "declined" | null;
 type Clarity = ((...args: unknown[]) => void) & { q?: unknown[][] };
 declare global { interface Window { clarity?: Clarity } }
@@ -25,14 +26,11 @@ function subscribe(callback: () => void) {
   };
 }
 
-export function SessionAnalytics({ preferences = false }: { preferences?: boolean }) {
-  const projectId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
+export function SessionAnalyticsTracker() {
   const choice = useSyncExternalStore(subscribe, readChoice, () => null);
-  const pathname = usePathname();
-  const [storageError, setStorageError] = useState(false);
 
   useEffect(() => {
-    if (preferences || !projectId || !/^[a-z0-9]+$/.test(projectId)) return;
+    if (!analyticsEnabled) return;
     if (choice !== "allowed") {
       window.clarity?.("consentv2", { ad_Storage: "denied", analytics_Storage: "denied" });
       window.clarity?.("stop");
@@ -51,7 +49,14 @@ export function SessionAnalytics({ preferences = false }: { preferences?: boolea
     script.async = true;
     script.src = `https://www.clarity.ms/tag/${projectId}`;
     document.head.appendChild(script);
-  }, [choice, projectId, preferences]);
+  }, [choice]);
+
+  return null;
+}
+
+export function SessionAnalytics({ preferences = false }: { preferences?: boolean }) {
+  const choice = useSyncExternalStore(subscribe, readChoice, () => null);
+  const [storageError, setStorageError] = useState(false);
 
   function choose(value: Exclude<Choice, null>) {
     try {
@@ -61,11 +66,11 @@ export function SessionAnalytics({ preferences = false }: { preferences?: boolea
     } catch { setStorageError(true); }
   }
 
-  if (!projectId || !/^[a-z0-9]+$/.test(projectId) || (!preferences && (choice || pathname === "/privacy"))) return null;
+  if (!analyticsEnabled) return null;
   return <aside className={`analytics-choice${preferences ? " analytics-preferences" : ""}`} aria-label="Session analytics">
     <div><strong>{preferences ? "This browser" : "Optional session analytics"}</strong>
-      {!preferences && <p>Allow Microsoft Clarity to record masked sessions, clicks, and pages visited? Optional analytics cookies connect visits. <Link href="/privacy">Privacy details</Link></p>}
-      {preferences && <p role="status">Session analytics: {choice === "allowed" ? "on" : "off"}. You can change this anytime.</p>}
+      {!preferences && <p>Microsoft Clarity records masked sessions, clicks, and pages visited. Analytics cookies connect visits. You can join with analytics off.</p>}
+      <p role="status">Session analytics: {choice === "allowed" ? "on" : "off"}. {preferences && "You can change this anytime."}</p>
       {storageError && <p role="alert">Your browser could not save this choice. Session analytics stays off unless you previously allowed it.</p>}
     </div>
     <div className="analytics-actions">
