@@ -56,7 +56,7 @@ test('live-room preview sends no action and failed move preserves the selected t
   expect(actions).toEqual([]);
   await page.getByRole('button', { name: 'Move team here' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Synthetic move failure' })).toBeVisible();
-  expect(actions).toEqual([{ action: 'activate', queueItemId: 'q2' }]);
+  expect(actions).toEqual([{ action: 'activate', expectedRoundId: 'demo-round-q1', queueItemId: 'q2' }]);
   await expect(page.getByRole('status').filter({ hasText: 'The team is on API-342' })).toContainText('The team is on API-342');
   await expect(page.getByRole('button', { name: 'Move team here' })).toBeEnabled();
   await page.getByRole('button', { name: 'Return to current ticket' }).click();

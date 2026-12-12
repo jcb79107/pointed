@@ -8,7 +8,7 @@ export const STALE_ROUND = "STALE_ROUND";
 
 export class StaleRoundError extends Error {
   constructor() {
-    super("The voting round changed. Review the current ticket and estimate before saving again.");
+    super("The voting round changed. Review the current ticket before trying again.");
     this.name = "StaleRoundError";
   }
 }

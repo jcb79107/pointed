@@ -96,36 +96,26 @@ The UI clears its pending selection, refreshes, and asks the user to review agai
 it does not present stale state as an overridable Linear estimate conflict.
 An ordinary estimate conflict retains the existing confirmation behavior.
 
-Compatibility: the field remains optional for old open tabs/clients. Those clients
-retain their prior behavior and do not receive stale-target protection. Require
-it in a later coordinated API change after client rollout. Authorization still
-runs before round identity checks. Do not automatically retry a finalize request.
+Votes and room actions require the displayed round ID. Old tabs must reload.
+Activate, finish and role changes can send null when no ticket is active.
+The server locks and checks the round or, for an idle room, the session.
+Reveal and skip use conditional updates. A duplicate save requires a refresh.
+A manual estimate belongs to one round and is discarded on revote.
 
 ## Remaining work, in risk order
 
-1. **Cross-system writeback recovery.** `finalizeEstimate` calls Linear inside a
-   Postgres transaction and then fetches the next ticket. A later failure rolls
-   back Postgres, not Linear. Audit failure does not prove Linear rejected the
-   write. Design a persisted command/outbox with explicit pending, applied,
-   reconciled and uncertain states, bound to round + issue + estimate. Test crash
-   points and reconciliation before enabling retries. This requires a migration
-   and rollout design; it is deliberately not bundled with this compatibility fix.
-2. **Multi-facilitator serialization.** Activate, revote, skip and finish read
-   session context before their write transactions. Start and agenda replacement
-   already lock/recheck the session; other transitions do not consistently use
-   that convention. The new round guard prevents stale finalize targeting;
-   it is not a complete concurrency protocol. Exercise paired commands against
-   real Postgres, then adopt a consistent lock order and stale-command policy.
-3. **Other commands lack target identity.** Votes, reveal, skip, revote and preview
-   refresh generally mean “current now.” An old tab can act on a newer round.
-   Apply expected-round/session-version contracts incrementally with explicit
-   compatibility behavior. Local final-estimate selection is keyed to ticket,
-   so a revote on the same ticket can retain a prior selection.
-4. **Snapshot ordering.** A slow poll can arrive after a successful mutation and
+1. **Cross-system recovery.** Finalization stages local changes before writing
+   to Linear. A lost response or failed commit can leave Linear ahead. Check
+   Linear and confirm again. If the estimate matches, Pointed completes the
+   round without a second write. A different value still needs review.
+   No background retry runs. A crash still requires manual recovery.
+2. **Concurrent actions.** Test simultaneous hosts with separate PostgreSQL
+   connections. Embedded database tests exercise stale requests sequentially.
+3. **Snapshot ordering.** A slow poll can arrive after a successful mutation and
    temporarily replace newer UI data. Coalescing polls does not order independent
    mutation responses. A server revision would also give agents a useful
    read-before-write precondition; test before introducing it.
-5. **Async form state.** Slack connection loading/saving, search, token refresh and
+4. **Async form state.** Slack connection loading/saving, search, token refresh and
    creation use scattered pending/error fields. Add tagged local state only where
    tests show invalid combinations, stale responses or lost edits. A wholesale
    reducer conversion adds risk without establishing correctness.

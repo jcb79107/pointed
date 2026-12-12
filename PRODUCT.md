@@ -16,9 +16,12 @@ and agrees an estimate that the facilitator saves to Linear.
 ## Workflow
 
 1. Prepare unestimated tickets in Linear and set their manual order.
-2. Create a session for a Linear team. Its shared defaults select current cycle,
+2. Choose Prepare session to load the last team you hosted, or the only team
+   available. An existing draft or live session for that team opens instead.
+   New session lets you choose a different team or name.
+   Shared defaults select current cycle,
    next cycle (default), two or three cycles ahead, or backlog/no cycle.
-3. Load the agenda. Pointed resolves and pins the actual cycle, imports all
+3. Quick preparation loads the agenda automatically. For a custom session, select Load agenda. Pointed resolves and pins the actual cycle, imports all
    unestimated issues except completed/canceled work, and uses Linear's manual
    sortOrder, priority, or oldest-first order. Zero is an estimate, not missing data.
 4. Review the preview, reorder or remove tickets, and share the session link.

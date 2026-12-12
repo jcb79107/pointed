@@ -28,6 +28,8 @@ interface SessionListItem {
   code: string;
   title: string;
   teamName: string;
+  teamId: string;
+  hosted: boolean;
   status: SessionStatus;
   updatedAt: string;
   activeQueueItemId: string | null;
@@ -69,20 +71,25 @@ export function DashboardClient({
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
-  const [teamId, setTeamId] = useState(teams[0]?.id ?? "");
+  const last = initialSessions.find(session => session.hosted && teams.some(team => team.id === session.teamId));
+  const preferred = teams.find(team => team.id === last?.teamId) ?? (teams.length === 1 ? teams[0] : undefined);
+  const open = initialSessions.find(session => session.hosted && session.teamId === preferred?.id && session.status !== "ended");
+  const [teamId, setTeamId] = useState(preferred?.id ?? teams[0]?.id ?? "");
+  const [draftId, setDraftId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Hydrate in UTC before switching to the browser's local calendar day.
   const timeZone = useSyncExternalStore(subscribeToTimeZone, browserTimeZone, serverTimeZone);
 
-  async function createSession() {
+  async function createSession(quick = false) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
       const response = await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, teamId }),
+        body: JSON.stringify({ title: quick ? suggestedSessionTitle() : title, teamId: quick ? preferred?.id : teamId }),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -92,7 +99,17 @@ export function DashboardClient({
         }
         throw new Error(result.error ?? "Could not create session");
       }
-      router.push(`/sessions/${result.session.id}/prepare`);
+      const { id, defaults } = result.session;
+      if (quick) {
+        setDraftId(id);
+        const agenda = await fetch(`/api/sessions/${id}/intake`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(defaults),
+        });
+        if (!agenda.ok) throw new Error((await agenda.json()).error ?? "Could not load the agenda.");
+      }
+      router.push(`/sessions/${id}/prepare`);
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Could not create session",
@@ -126,20 +143,31 @@ export function DashboardClient({
       <section className="dashboard-main">
         <div className="dashboard-welcome">
           <div>
-            <p className="step-label">Pointing poker for Linear</p>
             <h1>Pointing sessions</h1>
           </div>
-          {!creating && <button
-            className="button button-primary button-large"
-            onClick={() => {
-              setTitle(suggestedSessionTitle());
-              setCreating(true);
-            }}
-            type="button"
-          >
-            <Plus size={18} /> New session
-          </button>}
+          {!creating && (
+            <div className="session-actions">
+              {preferred && (open || (draftId && !busy) ? (
+                <Link className="button button-primary" href={open?.status === "live" ? `/sessions/${open.id}` : `/sessions/${open?.id ?? draftId}/prepare`}>
+                  {open?.status === "live" ? "Resume session" : "Open draft"} · {preferred.name}
+                </Link>
+              ) : (
+                <button className="button button-primary" disabled={busy} onClick={() => void createSession(true)} type="button">
+                  {busy ? "Loading agenda…" : `Prepare session · ${preferred.name}`}
+                </button>
+              ))}
+              <button className={preferred ? "button button-ghost" : "button button-primary"}
+                disabled={busy} onClick={() => {
+                  setError(null);
+                  setTitle(suggestedSessionTitle());
+                  setCreating(true);
+                }} type="button">
+                <Plus size={16} /> New session
+              </button>
+            </div>
+          )}
         </div>
+        {!creating && error && <p role="alert" className="form-error">{error} {draftId && "Open the draft to retry."}</p>}
 
         {creating && (
           <form noValidate
@@ -219,16 +247,6 @@ export function DashboardClient({
             <div className="empty-sessions">
               <CircleDot size={24} />
               <b>No pointing sessions yet</b>
-              <button
-                className="button button-ghost"
-                onClick={() => {
-                  setTitle(suggestedSessionTitle());
-                  setCreating(true);
-                }}
-                type="button"
-              >
-                <Plus size={15} /> Create your first session
-              </button>
             </div>
           ) : (
             <div className="session-list">

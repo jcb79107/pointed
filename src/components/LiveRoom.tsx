@@ -60,7 +60,7 @@ import {
   figmaPreviewTitle,
   isFigmaUrl,
 } from "@/lib/figma";
-import { STALE_ROUND, roundedUpAverageVote } from "@/lib/rounds";
+import { STALE_ROUND, nextPendingItemId, roundedUpAverageVote } from "@/lib/rounds";
 import { shouldClearRoom } from "@/lib/room-access";
 import { accumulatedElapsedSeconds } from "@/lib/timing";
 
@@ -252,7 +252,7 @@ function LiveRoomContent({
   const [addIssueSearching, setAddIssueSearching] = useState(false);
   const [addingIssueId, setAddingIssueId] = useState<string | null>(null);
   const [finalEstimate, setFinalEstimate] = useState<{
-    queueItemId: string;
+    roundId: string;
     value: number;
   } | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<
@@ -521,7 +521,7 @@ function LiveRoomContent({
     : null;
   const suggestedFinalEstimate = averageResult?.estimate ?? null;
   const selectedFinalEstimate =
-    finalEstimate?.queueItemId === snapshot.activeItemId
+    finalEstimate && finalEstimate.roundId === snapshot.round?.id
       ? finalEstimate.value
       : suggestedFinalEstimate;
 
@@ -543,7 +543,7 @@ function LiveRoomContent({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ value }),
+          body: JSON.stringify({ value, expectedRoundId: snapshot.round?.id }),
         },
       );
       if (!response.ok || !data.snapshot) {
@@ -677,15 +677,10 @@ function LiveRoomContent({
             : null,
         };
       }
-      if (action === "finalize") {
-        const currentActive = current.queue.find(
-          (item) => item.id === current.activeItemId,
-        );
-        const next = current.queue.find(
-          (item) =>
-            item.position > (currentActive?.position ?? -1) &&
-            item.status === "pending",
-        );
+      if (action === "finalize" || action === "skip") {
+        if (!current.activeItemId) return current;
+        const saved = action === "finalize";
+        const nextId = nextPendingItemId(current.queue, current.activeItemId);
         const decidedAt = new Date().toISOString();
         const sessionElapsed = accumulatedElapsedSeconds(
           current.elapsedSeconds,
@@ -693,106 +688,31 @@ function LiveRoomContent({
         );
         return {
           ...current,
-          status: next ? "live" : "ended",
-          endedAt: next ? null : decidedAt,
-          activeStartedAt: next ? current.activeStartedAt : null,
-          elapsedSeconds: next ? current.elapsedSeconds : sessionElapsed,
-          activeItemId: next?.id ?? null,
-          queue: current.queue.map((item) => ({
-            ...item,
-            status:
-              item.id === current.activeItemId
-                ? "estimated"
-                : item.id === next?.id
-                  ? "active"
-                  : item.status,
-            finalEstimate:
-              item.id === current.activeItemId
-                ? Number(payload.estimate)
-                : item.finalEstimate,
-            groomingOutcome:
-              item.id === current.activeItemId ? "ready" : item.groomingOutcome,
-            groomingNote: item.id === current.activeItemId ? null : item.groomingNote,
-            decidedAt:
-              item.id === current.activeItemId
-                ? decidedAt
-                : item.decidedAt,
-            activeStartedAt:
-              item.id === current.activeItemId
-                ? null
-                : item.id === next?.id
-                  ? decidedAt
-                  : item.activeStartedAt,
-            elapsedSeconds:
-              item.id === current.activeItemId
-                ? accumulatedElapsedSeconds(
-                    item.elapsedSeconds,
-                    item.activeStartedAt,
-                  )
-                : item.elapsedSeconds,
-          })),
-          round: next ? localRound(current, next.id) : null,
-          participants: current.participants.map((person) => ({
-            ...person,
-            vote: null,
-            hasVoted: false,
-            signal: null,
-          })),
-        };
-      }
-      if (action === "skip") {
-        const currentActive = current.queue.find(
-          (item) => item.id === current.activeItemId,
-        );
-        const next = current.queue.find(
-          (item) =>
-            item.position > (currentActive?.position ?? -1) &&
-            item.status === "pending",
-        );
-        const decidedAt = new Date().toISOString();
-        const sessionElapsed = accumulatedElapsedSeconds(
-          current.elapsedSeconds,
-          current.activeStartedAt,
-        );
-        return {
-          ...current,
-          status: next ? "live" : "ended",
-          endedAt: next ? null : decidedAt,
-          activeStartedAt: next ? current.activeStartedAt : null,
-          elapsedSeconds: next ? current.elapsedSeconds : sessionElapsed,
-          activeItemId: next?.id ?? null,
-          queue: current.queue.map((item) => ({
-            ...item,
-            status:
-              item.id === current.activeItemId
-                ? "skipped"
-                : item.id === next?.id
-                  ? "active"
-                  : item.status,
-            groomingOutcome:
-              item.id === current.activeItemId
-                ? "skipped"
-                : item.groomingOutcome,
-            groomingNote: item.id === current.activeItemId ? null : item.groomingNote,
-            decidedAt:
-              item.id === current.activeItemId
-                ? decidedAt
-                : item.decidedAt,
-            activeStartedAt:
-              item.id === current.activeItemId
-                ? null
-                : item.id === next?.id
-                  ? decidedAt
-                  : item.activeStartedAt,
-            elapsedSeconds:
-              item.id === current.activeItemId
-                ? accumulatedElapsedSeconds(
-                    item.elapsedSeconds,
-                    item.activeStartedAt,
-                  )
-                : item.elapsedSeconds,
-          })),
-          round: next ? localRound(current, next.id) : null,
+          status: nextId ? "live" : "ended",
+          endedAt: nextId ? null : decidedAt,
+          activeStartedAt: nextId ? current.activeStartedAt : null,
+          elapsedSeconds: nextId ? current.elapsedSeconds : sessionElapsed,
+          activeItemId: nextId,
+          queue: current.queue.map((item) => {
+            if (item.id === nextId) {
+              return { ...item, status: "active", activeStartedAt: decidedAt };
+            }
+            if (item.id !== current.activeItemId) return item;
+            return {
+              ...item,
+              status: saved ? "estimated" : "skipped",
+              finalEstimate: saved ? Number(payload.estimate) : item.finalEstimate,
+              groomingOutcome: saved ? "ready" : "skipped",
+              groomingNote: null,
+              decidedAt,
+              activeStartedAt: null,
+              elapsedSeconds: accumulatedElapsedSeconds(
+                item.elapsedSeconds,
+                item.activeStartedAt,
+              ),
+            };
+          }),
+          round: nextId ? localRound(current, nextId) : null,
           participants: current.participants.map((person) => ({
             ...person,
             vote: null,
@@ -847,9 +767,7 @@ function LiveRoomContent({
       return;
     }
     // Keep the original round on conflict confirmation, even after a room refresh.
-    const commandPayload = actionName === "finalize"
-      ? { expectedRoundId: snapshot.round?.id, ...payload }
-      : payload;
+    const commandPayload = { expectedRoundId: snapshot.round?.id ?? null, ...payload };
     setBusy(true);
     try {
       const { data, response } = await requestRoomJson<RoomApiResponse>(
@@ -910,10 +828,11 @@ function LiveRoomContent({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "refresh-issue" }),
+          body: JSON.stringify({ action: "refresh-issue", expectedRoundId: snapshot.round?.id }),
         },
       );
       if (!response.ok || !data.snapshot) {
+        if (data.code === STALE_ROUND) await refresh();
         throw new Error(data.error ?? "Could not refresh from Linear");
       }
       setSnapshot(data.snapshot);
@@ -1418,7 +1337,26 @@ function LiveRoomContent({
       />
 
       <ConfirmDialog open={Boolean(conflict)} variant="primary" title="Estimate changed in Linear" description={conflict?.message ?? ""} detail="Review the change before replacing the existing estimate." confirmLabel="Save my estimate" onCancel={() => setConflict(null)} onConfirm={() => { if (conflict) { const next = conflict; setConflict(null); void action(next.action, next.payload, true); } }} />
-      {snapshot.status !== "ended" && <div className="mobile-agenda-nav"><label>Browse agenda<select disabled={busy} value={viewedItem?.id ?? ""} onChange={event => setBrowsingId(event.target.value === activeItem?.id ? null : event.target.value)}><option value="" disabled>Choose a ticket</option>{snapshot.queue.map(item => <option key={item.id} value={item.id}>{item.identifier} · {item.title} · {item.status === "active" ? "Current" : item.status}</option>)}</select></label></div>}
+      {snapshot.status !== "ended" && (
+        <div className="mobile-agenda-nav">
+          <label>
+            Browse agenda
+            <select
+              disabled={busy}
+              value={viewedItem?.id ?? ""}
+              onChange={event => setBrowsingId(event.target.value === activeItem?.id ? null : event.target.value)}
+            >
+              <option value="" disabled>Choose a ticket</option>
+              {snapshot.queue.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.identifier} · {item.status === "active" ? "Current" : item.status}
+                  {item.id !== viewedItem?.id && ` · ${item.title}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       <section className="room-grid">
         <aside className="room-queue">
           <div className="pane-heading">
@@ -1794,7 +1732,7 @@ function LiveRoomContent({
                         key={card.value}
                         onClick={() =>
                           setFinalEstimate({
-                            queueItemId: activeItem.id,
+                            roundId: snapshot.round!.id,
                             value: card.value,
                           })
                         }
