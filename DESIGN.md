@@ -186,3 +186,15 @@ analytics explanation, not in a separate floating card.
 - Motion: cards lift on pick, avatars drop onto the number line with a short stagger,
   the spread band grows from its centre. Everything is transform-only and is removed
   under reduced motion.
+
+## App screens (December 2026)
+
+- Styles live in `src/app/app.css`. One 760px column (settings 960px with a sticky
+  section nav), hairline separators instead of nested cards, 28px page titles.
+- Sessions: a single “Next up” panel owns the primary action (Prepare, Resume or Open
+  draft); New session is secondary. Recent sessions are quiet rows with a status dot.
+- Preparation: the session name is the title. Cycle, Session options and Load agenda
+  sit together; the agenda follows; Copy invite, Send to Slack and Start session stay
+  in a sticky bar so starting never needs a scroll. Delete draft is a quiet action at
+  the end.
+- Settings: flat sections; save actions sit with their section.

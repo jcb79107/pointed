@@ -2,11 +2,7 @@
 
 import {
   ArrowRight,
-  CalendarDays,
-  CheckCircle2,
   ChevronDown,
-  CircleDot,
-  Clock3,
   Settings,
   LogOut,
   Plus,
@@ -141,15 +137,26 @@ export function DashboardClient({
       </header>
 
       <section className="dashboard-main">
-        <div className="dashboard-welcome">
-          <div>
-            <h1>Pointing sessions</h1>
-          </div>
-          {!creating && (
+        <h1 className="dash-title">Sessions</h1>
+        {!creating && (
+          <section className="dash-next" aria-labelledby="dash-next-title">
+            <div className="dash-next-text">
+              <span className="dash-eyebrow">
+                {open?.status === "live" ? "Live now" : open ? "Draft in progress" : preferred ? "Next up" : "Get started"}
+              </span>
+              <h2 id="dash-next-title">{open ? open.title : preferred ? preferred.name : "Point your next cycle"}</h2>
+              <p>
+                {open
+                  ? `${preferred?.name} · ${open.issueCount} ${open.issueCount === 1 ? "ticket" : "tickets"}`
+                  : preferred
+                    ? "Loads the team’s unestimated tickets with its saved defaults. You check the agenda before anyone is invited."
+                    : "Pick a Linear team and preview its unestimated tickets before inviting anyone."}
+              </p>
+            </div>
             <div className="session-actions">
               {preferred && (open || (draftId && !busy) ? (
                 <Link className="button button-primary" href={open?.status === "live" ? `/sessions/${open.id}` : `/sessions/${open?.id ?? draftId}/prepare`}>
-                  {open?.status === "live" ? "Resume session" : "Open draft"} · {preferred.name}
+                  {open?.status === "live" ? "Resume session" : "Open draft"} · {preferred.name} <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               ) : (
                 <button className="button button-primary" disabled={busy} onClick={() => void createSession(true)} type="button">
@@ -162,12 +169,12 @@ export function DashboardClient({
                   setTitle(suggestedSessionTitle());
                   setCreating(true);
                 }} type="button">
-                <Plus size={16} /> New session
+                <Plus size={16} aria-hidden="true" /> New session
               </button>
             </div>
-          )}
-        </div>
-        {!creating && error && <p role="alert" className="form-error">{error} {draftId && "Open the draft to retry."}</p>}
+            {error && <p role="alert" className="form-error">{error} {draftId && "Open the draft to retry."}</p>}
+          </section>
+        )}
 
         {creating && (
           <form noValidate
@@ -240,13 +247,13 @@ export function DashboardClient({
 
         <section className="session-section">
           <div className="section-heading">
-            <h2>Your sessions</h2>
-            <span>{initialSessions.length} total</span>
+            <h2>Recent</h2>
+            <span>{initialSessions.length} {initialSessions.length === 1 ? "session" : "sessions"}</span>
           </div>
           {initialSessions.length === 0 && !creating ? (
             <div className="empty-sessions">
-              <CircleDot size={24} />
-              <b>No pointing sessions yet</b>
+              <b>No sessions yet</b>
+              <p>Sessions you host or join appear here.</p>
             </div>
           ) : (
             <div className="session-list">
@@ -261,15 +268,7 @@ export function DashboardClient({
                     href={destination}
                     key={session.id}
                   >
-                    <span className={`session-status ${session.status}`}>
-                      {session.status === "live" ? (
-                        <CircleDot size={15} />
-                      ) : session.status === "ended" ? (
-                        <CheckCircle2 size={15} />
-                      ) : (
-                        <Clock3 size={15} />
-                      )}
-                    </span>
+                    <span className={`session-status ${session.status}`} aria-hidden="true" />
                     <div className="session-info">
                       <b>{session.title}</b>
                       <span>
@@ -278,7 +277,6 @@ export function DashboardClient({
                       </span>
                     </div>
                     <div className="session-meta">
-                      <CalendarDays size={14} />
                       {new Intl.DateTimeFormat("en", {
                         month: "short",
                         day: "numeric",
@@ -287,7 +285,7 @@ export function DashboardClient({
                     </div>
                     <span className="session-open">
                       {session.status === "draft" ? "Prepare" : session.status === "ended" ? "View summary" : "Join session"}
-                      <ArrowRight size={15} />
+                      <ArrowRight size={15} aria-hidden="true" />
                     </span>
                   </Link>
                 );

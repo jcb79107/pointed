@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./room.css";
+import "./app.css";
 import { SessionAnalyticsTracker } from "@/components/SessionAnalytics";
 
 import { THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme";

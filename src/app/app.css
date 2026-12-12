@@ -1,0 +1,976 @@
+/*
+ * App screens: sessions dashboard, agenda preparation, settings.
+ * Uses the product tokens from globals.css. One column, one primary action,
+ * hairlines instead of nested cards.
+ */
+
+:is(.dashboard-shell, .prepare-shell, .settings-shell) {
+  min-height: 100dvh;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+/* Header ----------------------------------------------------------------- */
+
+.app-header {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.app-header .button {
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.prepare-header-actions,
+.settings-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.header-user > span:not(.feedback-control) {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.header-user > div {
+  display: grid;
+  margin-right: 6px;
+  line-height: 1.25;
+}
+
+.header-user b {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.header-user small {
+  color: var(--ink-subtle);
+  font-size: 12px;
+}
+
+.header-user > form > button,
+.header-icon-link {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+:is(.header-user > form > button, .header-icon-link):hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.header-user form {
+  display: contents;
+}
+
+/* Page column ------------------------------------------------------------ */
+
+:is(.dashboard-main, .prepare-main) {
+  width: min(760px, 100% - 40px);
+  margin: 0 auto;
+  padding: 48px 0 96px;
+}
+
+.settings-main {
+  width: min(960px, 100% - 40px);
+  margin: 0 auto;
+  padding: 48px 0 96px;
+}
+
+:is(.dash-title, .prepare-intro h1, .settings-intro h1) {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+/* Dashboard -------------------------------------------------------------- */
+
+.dash-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+}
+
+.dash-next-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.dash-eyebrow {
+  color: var(--ink-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dash-next h2 {
+  margin: 4px 0 6px;
+  overflow-wrap: anywhere;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.dash-next p {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dash-next .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.session-section {
+  margin-top: 48px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.section-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.section-heading span {
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.session-list {
+  display: grid;
+}
+
+.session-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.session-row + .session-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.session-row:hover .session-info b {
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+}
+
+.session-status {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-tertiary);
+}
+
+.session-status.live {
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent);
+}
+
+.session-status.draft {
+  border: 1.5px solid var(--ink-subtle);
+  background: transparent;
+}
+
+.session-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.session-info b {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-info span {
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.session-meta {
+  color: var(--ink-subtle);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.session-row:hover .session-open {
+  color: var(--ink);
+}
+
+.empty-sessions {
+  padding: 32px 0;
+  color: var(--muted);
+}
+
+.empty-sessions b {
+  display: block;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.empty-sessions p {
+  margin: 4px 0 0;
+}
+
+.new-session-panel {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+}
+
+.panel-intro b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.panel-intro p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.select-wrap {
+  position: relative;
+}
+
+.select-wrap svg {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  color: var(--ink-subtle);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+/* Shared form fields ----------------------------------------------------- */
+
+:is(.new-session-panel, .team-default-fields, .settings-card, .prepare-main) label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:is(.new-session-panel, .team-default-fields, .settings-card, .prepare-main) :is(input, select, textarea) {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+:is(.new-session-panel, .team-default-fields, .settings-card, .prepare-main) select {
+  padding-right: 32px;
+}
+
+:is(.new-session-panel, .team-default-fields, .settings-card, .prepare-main) textarea {
+  padding: 10px 12px;
+}
+
+:is(.new-session-panel, .team-default-fields, .settings-card, .prepare-main) :is(input, select, textarea):hover:not(:disabled) {
+  border-color: var(--ink-tertiary);
+}
+
+.team-default-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.session-options {
+  grid-column: 1 / -1;
+}
+
+.session-options summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.session-options summary:hover {
+  color: var(--ink);
+}
+
+.session-options-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+/* Preparation ------------------------------------------------------------ */
+
+.prepare-intro .step-label {
+  margin: 0 0 6px;
+}
+
+.prepare-session-name {
+  overflow-wrap: anywhere;
+}
+
+.prepare-help {
+  max-width: 60ch;
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.cycle-source-card {
+  display: grid;
+  gap: 14px;
+  margin-top: 32px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.cycle-source-card .team-default-fields {
+  grid-template-columns: minmax(0, 320px);
+}
+
+.cycle-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+:is(.cycle-policy, .cycle-scale, .settings-help, .theme-save-note) {
+  margin: 0;
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.cycle-policy a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cycle-resolved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 14px;
+}
+
+.cycle-resolved b {
+  font-weight: 600;
+}
+
+.cycle-resolved span,
+.cycle-resolved small {
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.prepare-save-status {
+  min-height: 20px;
+  margin: 12px 0 0;
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.prepare-save-status:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+.queue-editor {
+  margin-top: 20px;
+}
+
+.card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-bottom: 12px;
+}
+
+.card-heading > div {
+  display: grid;
+  gap: 2px;
+}
+
+.card-heading b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.card-heading small {
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.card-heading label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-heading select {
+  width: auto;
+  min-height: 34px;
+}
+
+.queue-edit-list {
+  border-top: 1px solid var(--hairline);
+}
+
+.queue-edit-row {
+  display: grid;
+  grid-template-columns: 28px 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.drag-handle {
+  display: grid;
+  width: 28px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-handle:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.queue-number {
+  color: var(--ink-subtle);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle-ticket-title {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.cycle-ticket-title b {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.cycle-ticket-title small {
+  color: var(--ink-subtle);
+  font-size: 12px;
+}
+
+.queue-row-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.queue-row-actions button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-subtle);
+  cursor: pointer;
+}
+
+.queue-row-actions button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.queue-row-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.queue-empty {
+  padding: 32px 0;
+  border-top: 1px solid var(--hairline);
+  text-align: center;
+}
+
+.queue-empty b {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.queue-empty p {
+  max-width: 48ch;
+  margin: 4px auto 0;
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+/* The share bar stays in reach while the agenda scrolls. */
+.cycle-share {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 24px -20px 0;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.cycle-share > .button-primary {
+  margin-left: auto;
+}
+
+#start-session-help {
+  margin: 8px 0 0;
+  color: var(--ink-subtle);
+  font-size: 13px;
+}
+
+.draft-management {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.draft-management .button-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.draft-management .button-ghost:hover:not(:disabled) {
+  color: #c43c2e;
+}
+
+.prepare-main > .cycle-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+/* Settings --------------------------------------------------------------- */
+
+.settings-intro p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 48px;
+  margin-top: 32px;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  align-self: start;
+  gap: 2px;
+}
+
+.settings-nav a {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings-nav a:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.settings-sections {
+  display: grid;
+}
+
+.settings-card {
+  display: grid;
+  gap: 16px;
+  padding: 28px 0;
+  border-top: 1px solid var(--hairline);
+  scroll-margin-top: 72px;
+}
+
+.settings-card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.settings-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.settings-card-heading p,
+.settings-card > p {
+  max-width: 64ch;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-card > p {
+  margin: 0;
+}
+
+.scope-badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.scope-badge.ready {
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  color: var(--green);
+}
+
+.scope-badge.warning {
+  background: color-mix(in srgb, #b7791f 16%, transparent);
+  color: #8a5a12;
+}
+
+:root[data-theme="dark"] .scope-badge.warning {
+  color: #e8b45c;
+}
+
+.settings-inline-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-inline-note p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-field {
+  max-width: 420px;
+}
+
+.settings-card .team-default-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 640px;
+}
+
+.settings-card > .button {
+  justify-self: start;
+}
+
+.form-error button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.settings-actions,
+.slack-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.slack-settings-actions p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.slack-manual-setup summary,
+.slack-manual-setup details summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.slack-manual-setup form {
+  display: grid;
+  max-width: 480px;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.slack-manual-setup small {
+  color: var(--ink-subtle);
+}
+
+.slack-manual-setup form .button {
+  justify-self: start;
+}
+
+.slack-manual-setup p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-option:hover {
+  border-color: var(--hairline-strong);
+}
+
+.theme-option.selected {
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.theme-option span {
+  display: grid;
+  gap: 2px;
+}
+
+.theme-option b {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.theme-option small {
+  color: var(--ink-subtle);
+  font-size: 12px;
+}
+
+.theme-option i {
+  color: var(--blue);
+}
+
+/* Small screens ---------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .app-header {
+    padding: 0 12px;
+  }
+
+  .header-user > div {
+    display: none;
+  }
+
+  :is(.dashboard-main, .prepare-main, .settings-main) {
+    width: calc(100% - 32px);
+    padding-top: 28px;
+  }
+
+  :is(.dash-title, .prepare-intro h1, .settings-intro h1) {
+    font-size: 24px;
+  }
+
+  .dash-next {
+    padding: 18px;
+  }
+
+  .session-actions,
+  .session-actions > * {
+    flex: 1 1 100%;
+  }
+
+  .session-row {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+  }
+
+  .session-open {
+    display: none;
+  }
+
+  .cycle-share {
+    margin: 24px -16px 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .cycle-share > .button-primary {
+    flex: 1 1 100%;
+    order: -1;
+    margin-left: 0;
+  }
+
+  .cycle-share > :not(.button-primary) {
+    flex: 1 1 0;
+  }
+
+  .cycle-share .slack-invite-control > .button {
+    flex: 1;
+  }
+
+  .queue-edit-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .queue-number {
+    display: none;
+  }
+
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .settings-nav {
+    position: static;
+    display: flex;
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .settings-nav a {
+    flex: none;
+  }
+
+  .theme-options,
+  .settings-card .team-default-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

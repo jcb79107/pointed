@@ -249,15 +249,11 @@ export function QueueBuilder({
       </header>
       <section className="prepare-main cycle-prepare">
         <div className="prepare-intro">
-          <div>
-            <p className="step-label">{snapshot.teamName}</p>
-            <h1>Preview your agenda</h1>
-            <p className="prepare-session-name">{snapshot.title}</p>
-            <p className="prepare-help">
-              Prepare the tickets in Linear. Review the order here, then bring
-              in the team.
-            </p>
-          </div>
+          <p className="step-label">{snapshot.teamName} · Draft</p>
+          <h1 className="prepare-session-name">{snapshot.title}</h1>
+          <p className="prepare-help">
+            Check the agenda, then invite the team. Linear stays unchanged until you save estimates.
+          </p>
         </div>
         <section className="cycle-source-card" aria-label="Session preparation">
           <TeamDefaultFields
@@ -266,10 +262,6 @@ export function QueueBuilder({
             onChange={setOptions}
             disabled={Boolean(busy)}
           />
-          <p className="cycle-policy">
-            Unestimated tickets only. Completed and canceled work stays out.
-            Changes here apply to this session.
-          </p>
           <div className="cycle-source-actions">
             <button
               className="button button-primary"
@@ -283,8 +275,11 @@ export function QueueBuilder({
                   ? "Reload agenda"
                   : "Load agenda"}
             </button>
-            <Link href="/settings">Edit team defaults</Link>
           </div>
+          <p className="cycle-policy">
+            Unestimated tickets only; completed and canceled work stays out. Options apply to
+            this session. <Link href="/settings">Edit team defaults</Link>
+          </p>
           {snapshot.intake && (
             <div className="cycle-resolved">
               <b>{snapshot.intake.name}</b>
@@ -327,8 +322,8 @@ export function QueueBuilder({
         >
           <div className="card-heading">
             <div>
-              <b>Agenda · {queue.length} tickets</b>
-              <small>Reorder or remove tickets. Linear stays unchanged.</small>
+              <b>Agenda · {queue.length} {queue.length === 1 ? "ticket" : "tickets"}</b>
+              <small>Drag, or use the arrows, to set the order. Removing a ticket only affects this session.</small>
             </div>
             {queue.length > 0 && (
               <label>

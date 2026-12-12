@@ -21,9 +21,9 @@ export function SlackConnection({ notice }: { notice?: string }) {
     requestJson<{ destination: SlackDestination | null; oauthAvailable: boolean; error?: string }>("/api/slack/connection")
       .then(({ response, data }) => {
         if (cancelled) return;
-        if (!response.ok) throw new Error("Could not load Slack settings. Try again.");
+        if (!response.ok) throw new Error("Could not load Slack settings.");
         setDestination(data.destination); setOauthAvailable(data.oauthAvailable); setLoaded(true); setError(null);
-      }).catch(() => { if (!cancelled) setError("Could not load Slack settings. Try again."); });
+      }).catch(() => { if (!cancelled) setError("Could not load Slack settings."); });
     return () => { cancelled = true; };
   }, [reload]);
 

@@ -26,7 +26,7 @@ await writeFile(
     dependencies: JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).dependencies,
   }),
 );
-for (const name of ["layout.tsx", "globals.css", "room.css"])
+for (const name of ["layout.tsx", "globals.css", "room.css", "app.css"])
   await copyFile(
     path.join(root, "src/app", name),
     path.join(dir, "src/app", name),

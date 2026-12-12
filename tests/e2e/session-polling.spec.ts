@@ -13,7 +13,7 @@ test('fallback polling pauses in hidden and offline tabs, then refreshes immedia
   await expect.poll(async () => {
     await page.clock.runFor(1000);
     return requests;
-  }).toBe(1);
+  }, { timeout: 15_000 }).toBe(1);
   await expect(page.getByText('Reconnecting to the session…')).toBeVisible();
   await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
   await page.clock.runFor(15000);

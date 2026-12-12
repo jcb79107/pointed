@@ -147,7 +147,6 @@ export function SettingsClient({
       <section className="settings-main">
         <div className="settings-intro">
           <div>
-            <p className="step-label">Team workflow</p>
             <h1>Settings</h1>
             <p>
               Manage your Linear connection, team defaults, and appearance.
@@ -255,17 +254,19 @@ export function SettingsClient({
                       .map((card) => card.label)
                       .join(" · ")}
                   </p>
-          <button
-            className="button button-primary"
-            disabled={saving || !dirty || !teamId}
-            onClick={save}
-            type="button"
-          >
-            {saving ? "Saving…" : "Save team defaults"}
-          </button>
-                  <p className="theme-save-note">
-                    Save team defaults to apply these choices to new sessions.
-                  </p>
+                  <div className="settings-actions">
+                    <button
+                      className="button button-primary"
+                      disabled={saving || !dirty || !teamId}
+                      onClick={save}
+                      type="button"
+                    >
+                      {saving ? "Saving…" : "Save team defaults"}
+                    </button>
+                    <p className="theme-save-note">
+                      Applies to new sessions for this team.
+                    </p>
+                  </div>
                 </>
               ) : (
                 <p>
