@@ -9,8 +9,14 @@ const unavailable = { error: "Try again", code: "LINEAR_ACCESS_UNAVAILABLE" };
 
 async function openRoom(page: Page) {
   await page.goto(`${fixture}/?screen=room`);
-  await expect(page.locator(".room-shell")).toBeVisible();
+  await expect(page.locator("main.room")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Retry failed webhook deliveries", exact: true })).toBeVisible();
+  // Server HTML appears before hydration; polling only starts once the room is interactive.
+  const menu = page.getByRole("button", { name: "Session menu", exact: true });
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
 }
 
 test("confirmed access denial clears cached room and dialogs and stops polling", async ({ page }) => {
@@ -28,7 +34,7 @@ test("confirmed access denial clears cached room and dialogs and stops polling",
   const title = page.getByRole("heading", { name: "Room access ended", exact: true });
   await expect(title).toBeVisible();
   await expect(title).toBeFocused();
-  await expect(page.locator(".room-shell")).toHaveCount(0);
+  await expect(page.locator("main.room")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Platform pointing", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Richard Hendricks", { exact: true })).toHaveCount(0);
@@ -53,8 +59,8 @@ test("temporary provider failure keeps cached content and recovers on the next s
   await expect(page.getByRole("heading", { name: "Room access ended" })).toHaveCount(0);
   available = true;
   await page.getByRole("button", { name: "Retry now" }).click();
-  await expect(page.locator(".room-sync-status")).toHaveCount(0);
-  await expect(page.locator(".room-shell")).toBeVisible();
+  await expect(page.locator(".room-sync")).toHaveCount(0);
+  await expect(page.locator("main.room")).toBeVisible();
 });
 
 test("role-only action denial preserves the accessible room", async ({ page }) => {
@@ -62,8 +68,8 @@ test("role-only action denial preserves the accessible room", async ({ page }) =
   await page.route("**/api/sessions/demo-session/actions", route =>
     route.fulfill({ status: 403, json: { error: "Not allowed" } }));
   await openRoom(page);
-  await page.getByRole("button", { name: "Reveal early", exact: true }).click();
-  await expect(page.locator(".room-error")).toHaveText("Not allowed");
+  await page.getByRole("button", { name: "Reveal", exact: true }).click();
+  await expect(page.locator(".room-alert")).toHaveText("Not allowed");
   await expect(page.getByRole("heading", { name: "Retry failed webhook deliveries", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Room access ended" })).toHaveCount(0);
 });
@@ -83,11 +89,11 @@ test("confirmed action denial prevents a late successful poll from restoring the
     await page.clock.runFor(1_000);
     return Boolean(releasePoll);
   }).toBe(true);
-  await page.getByRole("button", { name: "Reveal early", exact: true }).click();
+  await page.getByRole("button", { name: "Reveal", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Room access ended" })).toBeVisible();
   await releasePoll!();
   await page.clock.runFor(1_000);
-  await expect(page.locator(".room-shell")).toHaveCount(0);
+  await expect(page.locator("main.room")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Room access ended" })).toBeVisible();
 });
 
@@ -97,5 +103,5 @@ test("expired sign-in clears protected content", async ({ page }) => {
   await page.route(snapshotPath, route => route.fulfill({ status: 401, json: { error: "Sign in required" } }));
   await page.clock.runFor(5_100);
   await expect(page.getByRole("heading", { name: "Room access ended" })).toBeVisible();
-  await expect(page.locator(".room-shell")).toHaveCount(0);
+  await expect(page.locator("main.room")).toHaveCount(0);
 });

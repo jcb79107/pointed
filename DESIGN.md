@@ -124,11 +124,14 @@ font-family: "SF Pro Text", "SF Pro Display", Inter, ui-sans-serif,
 
 - Marketing: two columns on desktop, one below 1024px.
 - Product cards: two columns where space allows, one below tablet width.
-- Live room: preserve the issue as the primary pane; agenda and room collapse
-  through the existing mobile controls. At 700px and below, the document owns
-  scrolling: ticket, votes, and facilitator controls stay in normal flow rather
-  than competing for a fixed viewport. Short landscape windows also allow page
-  scrolling. Changing tickets returns the reader to the new ticket's title.
+- Live room (December 2026): the ticket is the page. Voters always get the focused
+  layout: a slim bar, the ticket as a readable column, and a voting dock fixed to the
+  bottom edge with one row of cards. Facilitators get the same layout below 1100px
+  and three panes at 1100px and wider: agenda rail, ticket, and a right panel holding
+  the team, the number line and the actions. Below 1100px the agenda and team open as
+  popovers from the bar. Windows shorter than 520px put the dock in the page flow so
+  it never covers the ticket. Changing tickets returns the reader to the new title.
+- The dock holds one primary action at a time: Reveal, then Save N to Linear.
 - Mobile display type scales toward 38px.
 - All frequent touch actions remain at least 44px high.
 
@@ -148,8 +151,8 @@ native controls in TeamDefaultFields across settings and preparation. Team defau
 are explicitly saved; appearance is immediately saved on-device. Use the existing
 surface-1/surface-2, ink/muted, line, and blue tokens; do not add a second visual system.
 
-On narrow screens, agenda navigation stays above the issue and individual revealed
-votes appear in the vote dock. Browsing another ticket must visibly offer Return to
+On narrow screens, the agenda opens from the bar and individual revealed votes appear
+on the number line in the dock. Browsing another ticket must visibly offer Return to
 current ticket and disable voting until the active issue is back in view. Explicit
 Move up/down controls supplement drag-and-drop at every width.
 
@@ -160,7 +163,7 @@ UX-CONTRACT.md defines the interaction owners and verification paths.
 Preparation leads with Cycle; optional voting and initial-order controls share
 TeamDefaultFields inside a native Session options disclosure. Invitations and
 Start session are grouped after the agenda. Destructive draft management is separate.
-Mobile team visibility uses a labeled disclosure, never silent removal of the roster.
+Mobile team visibility uses the labeled Team popover in the bar, never silent removal of the roster.
 Completed rooms retain history without editable roles or pending-vote indicators.
 The landing illustration follows the dark marketing surface; app themes remain unchanged.
 
@@ -171,3 +174,15 @@ never cover voting or facilitator controls. Use equal-weight, 44px actions and
 the existing neutral surfaces. The marketing notice follows the dark landing
 surface. Persistent preferences belong inside the Privacy article next to the
 analytics explanation, not in a separate floating card.
+
+## Live room (December 2026)
+
+- Styles live in `src/app/room.css`; globals.css keeps tokens and other screens.
+- A selected vote card is filled with the accent and lifted; hover never overrides it.
+  Cards are never disabled while a vote is sending: the latest choice is queued.
+- Avatars use one OKLCH lightness so white initials pass AA on every hue. Waiting
+  voters are grey; they take their colour when they vote.
+- Filled accent buttons hover to `--blue-press`, never the lighter link hover.
+- Motion: cards lift on pick, avatars drop onto the number line with a short stagger,
+  the spread band grows from its centre. Everything is transform-only and is removed
+  under reduced motion.

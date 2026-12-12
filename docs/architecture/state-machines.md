@@ -40,9 +40,9 @@ lifecycle, including orthogonal states that can coexist.
 | 11 | Queue item — `src/lib/sessions.ts`, `src/lib/queue.ts` | Pending → active → estimated/skipped; switching/finish → pending; revisit → active | Active item and session pointer must agree. Forward progression uses `nextPendingItemId`; it intentionally does not wrap to earlier pending items. |
 | 12 | Round — `src/lib/rounds.ts`, `src/lib/sessions.ts` | Voting → revealed → finalized; voting/revealed → abandoned; revote creates a new voting row | Never revive an old round. Distinguish round identity from ticket identity. Row locks protect vote/finalize decisions. |
 | 13 | Participation / eligibility — `src/lib/sessions.ts:setParticipantRole`, `joinPokerSession` | Observer/voter/facilitator × voting enabled × included in current round | Roles, voting permission and round eligibility are different dimensions. Keep last-facilitator protection and explicit current-round enrollment. |
-| 14 | Vote submission / secrecy — `src/components/LiveRoom.tsx:vote`, `src/lib/sessions.ts:castVote`, `src/lib/rounds.ts` | Unvoted → optimistic vote → accepted or refresh after failure; accepted vote → changed vote while voting | Server validates deck and eligibility. Own vote visible; peers hidden until revealed. Commands currently target the server's current round; see remaining work. |
+| 14 | Vote submission / secrecy — `src/components/LiveRoom.tsx:vote`, `src/lib/sessions.ts:castVote`, `src/lib/rounds.ts` | Unvoted → optimistic vote → accepted or refresh after failure; accepted vote → changed vote while voting; a change made while a vote request is in flight is queued and sent after it settles (latest choice wins, server snapshot applied only when the queue is empty) | Server validates deck and eligibility. Own vote visible; peers hidden until revealed. Commands currently target the server's current round; see remaining work. |
 | 15 | Needs-context signal — `src/lib/sessions.ts`, `src/db/schema.ts:roundSignals` | Legacy stored needs-context → read in snapshot → cleared by vote/eligibility change | No current create-signal route was found. Preserve legacy reads; do not describe this as a currently available user action. |
-| 16 | Reveal — `src/lib/rounds.ts:shouldAutoReveal`, `src/lib/sessions.ts` | Voting → revealed by facilitator or all eligible votes (auto enabled) | Zero eligible voters does not auto-reveal. Changing eligibility can affect reveal readiness. Preserve vote secrecy boundary. |
+| 16 | Reveal — `src/lib/rounds.ts:shouldAutoReveal`, `src/lib/sessions.ts` | Voting → revealed by facilitator or all eligible votes (auto enabled) | Zero eligible voters does not auto-reveal. The room offers manual reveal only once at least one vote is in (demo excepted: it simulates votes at reveal). Changing eligibility can affect reveal readiness. Preserve vote secrecy boundary. |
 | 17 | Estimate selection / writeback — `src/components/LiveRoom.tsx:action`, `src/lib/sessions.ts:finalizeEstimate` | Revealed → selected → saving → conflict → confirmation → saving; saved → next/end; stale → refresh/review; uncertain failure → error | New UI binds every finalize/confirmation to `expectedRoundId`. Server rejects stale identities before Linear I/O. Overwrite bypasses estimate conflict only, never round identity. |
 | 18 | Room synchronization — `src/components/LiveRoom.tsx:refresh`, `src/lib/realtime.ts` | Connected ↔ reconnecting/offline/access-unavailable; hidden tab suppresses polling; focus/online resumes | Snapshot request coalescing and polling survive notification loss. `connected` describes last snapshot success, not guaranteed websocket health. Cross-request response ordering is not versioned. |
 | 19 | Presence — `src/components/LiveRoom.tsx`, `src/lib/realtime.ts` | Initial online IDs → subscription membership → member added/removed | Presence is advisory; never authorize from online state. Broadcast only opaque IDs. |
@@ -181,8 +181,11 @@ The follow-up UI audit is tracked in [UI audit fixes](ui-audit-fixes.md). Room s
 now derives “Waiting for voters” from zero round-eligible voters. Ticket/session
 elapsed labels explicitly include waiting; stored timing and lifecycle rules are
 unchanged. Joining voting delegates to the existing participant-role command.
-Mobile Actions is local disclosure state, with Escape/focus recovery; jump-to-vote
-moves focus to existing controls without duplicating vote/save state. Ticket search
+The room bar's Agenda, Team and Session menu popovers are local disclosure state,
+one open at a time, with Escape/focus recovery. The voting dock is always reachable,
+so the earlier jump-to-vote control is gone. The suggested estimate is a pure
+derivation (`summarizeVotes`: median, higher middle, snapped up to a card) and the
+facilitator's explicit selection still owns what is saved. Ticket search
 now exposes the same filters its request sends.
 
 Slack invitation readiness performs an initial read for setup labeling. A later

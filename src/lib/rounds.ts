@@ -34,25 +34,31 @@ export function canFacilitate(role: ParticipantRole): boolean {
   return role === "facilitator";
 }
 
-export function averageVote(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  return values.reduce((total, value) => total + value, 0) / values.length;
+export interface VoteSummary {
+  /** Median vote; the higher middle vote when the count is even. */
+  median: number;
+  /** Median snapped to the nearest available card at or above it. */
+  estimate: number;
+  min: number;
+  max: number;
+  unanimous: boolean;
 }
 
-export function roundedUpAverageVote(
+/** Summarises revealed votes and suggests the team's middle estimate. */
+export function summarizeVotes(
   values: readonly number[],
   availableValues: readonly number[],
-): { average: number; estimate: number } | null {
-  const average = averageVote(values);
-  if (average === null || availableValues.length === 0) return null;
-  const sortedValues = [...new Set(availableValues)].sort(
-    (left, right) => left - right,
-  );
+): VoteSummary | null {
+  if (values.length === 0 || availableValues.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const cards = [...new Set(availableValues)].sort((left, right) => left - right);
   return {
-    average,
-    estimate:
-      sortedValues.find((value) => value >= average) ??
-      sortedValues[sortedValues.length - 1],
+    median,
+    estimate: cards.find((value) => value >= median) ?? cards[cards.length - 1],
+    min: sorted[0],
+    max: sorted[sorted.length - 1],
+    unanimous: sorted[0] === sorted[sorted.length - 1],
   };
 }
 

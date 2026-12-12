@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
+  // The live room's bottom edge is all voting controls; the dev badge covered them.
+  // Compile and runtime errors still surface without it.
+  devIndicators: false,
   redirects() {
     return [
       ...["public-linear-pointing.vercel.app", "www.getpointed.app"].map((host) => ({

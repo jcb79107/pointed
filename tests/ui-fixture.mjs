@@ -26,7 +26,7 @@ await writeFile(
     dependencies: JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).dependencies,
   }),
 );
-for (const name of ["layout.tsx", "globals.css"])
+for (const name of ["layout.tsx", "globals.css", "room.css"])
   await copyFile(
     path.join(root, "src/app", name),
     path.join(dir, "src/app", name),
@@ -67,7 +67,8 @@ await writeFile(
 );
 // The isolated fixture omits server modules; the real app is typechecked separately.
 await writeFile(path.join(dir, "next.config.mjs"),
-  'export default { typescript: { ignoreBuildErrors: true } };');
+  // Match the app: the dev badge would sit on the room's bottom-edge controls.
+  'export default { devIndicators: false, typescript: { ignoreBuildErrors: true } };');
 const production = Boolean(process.env.UI_TEST_PRODUCTION);
 const options = {
   cwd: dir,

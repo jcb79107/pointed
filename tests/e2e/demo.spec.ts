@@ -1,4 +1,4 @@
-import { openRoomActions } from './helpers/room-actions';
+import { browseAgenda, openRoomActions } from './helpers/room-actions';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -24,15 +24,15 @@ test('skip the whole queue and show accurate results', async ({ page }) => {
 
 test('reveal, revise a round, and save an explicit estimate', async ({ page }) => {
   await page.goto('/demo');
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  await expect(page.locator('.final-values')).toBeVisible();
-  await page.getByRole('button', { name: 'Start another round' }).click();
-  await expect(page.getByRole('button', { name: 'Reveal early' })).toBeVisible();
-  await expect(page.locator('.final-values')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-  await expect(page.locator('.final-values').getByRole('button', { name: '2', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Save estimate & next' }).click();
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  await expect(page.locator('.vote-line')).toBeVisible();
+  await page.getByRole('button', { name: 'Vote again' }).click();
+  await expect(page.getByRole('button', { name: 'Reveal' })).toBeVisible();
+  await expect(page.locator('.vote-line')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+  await expect(page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
   await expect(page.getByRole('heading', { name: 'Add workspace usage limits', exact: true })).toBeVisible();
   await openRoomActions(page);
   await page.getByRole('button', { name: 'Finish for now' }).click();
@@ -54,7 +54,7 @@ test('finish and resume without losing the remaining tickets', async ({ page }) 
 
 test('voter can change a private vote but cannot facilitate', async ({ page }) => {
   await page.goto('/demo?role=voter');
-  await expect(page.getByRole('button', { name: /^(Reveal early|Skip|Finish for now)$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Reveal|Skip|Finish for now)$/ })).toHaveCount(0);
   const first = page.getByRole('button', { name: '1 points, shortcut 1', exact: true });
   const second = page.getByRole('button', { name: '3 points, shortcut 3', exact: true });
   await first.click();
@@ -62,7 +62,7 @@ test('voter can change a private vote but cannot facilitate', async ({ page }) =
   await second.click();
   await expect(second).toHaveAttribute('aria-pressed', 'true');
   await expect(first).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('.vote-status.revealed')).toHaveCount(0);
+  await expect(page.locator('.vote-chip.is-revealed')).toHaveCount(0);
 });
 
 test('clipboard failure gives a selectable summary', async ({ page }) => {
@@ -100,6 +100,57 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+function luminance(rgb: string) {
+  const [r, g, b] = rgb.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(v => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`a chosen card stays clearly selected while the pointer rests on it in ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.goto('/demo?role=voter');
+    const card = page.getByRole('button', { name: '3 points, shortcut 3', exact: true });
+    const other = page.getByRole('button', { name: '1 points, shortcut 1', exact: true });
+    await card.click();
+    await card.hover();
+    await expect(card).toHaveAttribute('aria-pressed', 'true');
+    await expect(card).toBeEnabled();
+    const style = (el: Element) => { const cs = getComputedStyle(el); return { bg: cs.backgroundColor, fg: cs.color }; };
+    await expect.poll(async () => {
+      const chosen = await card.evaluate(style);
+      return contrast(chosen.fg, chosen.bg);
+    }, { message: 'selected label contrast' }).toBeGreaterThanOrEqual(4.5);
+    const chosen = await card.evaluate(style);
+    const unchosen = await other.evaluate(style);
+    expect(contrast(chosen.bg, unchosen.bg), 'selected card must stand apart from the others').toBeGreaterThanOrEqual(3);
+  });
+}
+
+test('facilitators get three panes on wide screens; voters always get the focused layout', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/demo');
+  await expect(page.getByRole('navigation', { name: 'Agenda' })).toBeVisible();
+  await expect(page.locator('.dock-team')).toBeVisible();
+  const panes = await page.evaluate(() => ['.room-rail', '.room-paper', '.room-dock'].map(s => document.querySelector(s)!.getBoundingClientRect()).map(r => ({ left: r.left, right: r.right })));
+  expect(panes[0].right).toBeLessThanOrEqual(panes[1].left + 1);
+  expect(panes[1].right).toBeLessThanOrEqual(panes[2].left + 1);
+  await page.getByRole('link', { name: 'Participant', exact: true }).click();
+  await expect(page.getByRole('button', { name: '1 points, shortcut 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Agenda' })).toHaveCount(0);
+  await expect(page.locator('.dock-team')).toHaveCount(0);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.getByRole('link', { name: 'Facilitator', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Agenda' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Agenda', exact: true })).toBeVisible();
+});
+
 test('keyboard voting and shortcut help', async ({ page }) => {
   await page.goto('/demo?role=voter');
   const card = page.getByRole('button', { name: '2 points, shortcut 2', exact: true });
@@ -117,11 +168,11 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     for (const state of ['landing', 'voter', 'revealed', 'summary']) {
       await page.goto(state === 'landing' ? '/' : state === 'voter' ? '/demo?role=voter' : '/demo');
-      if (state === 'revealed') await page.getByRole('button', { name: 'Reveal early' }).click();
+      if (state === 'revealed') await page.getByRole('button', { name: 'Reveal' }).click();
       if (state === 'summary') {
-        await page.getByRole('button', { name: 'Reveal early' }).click();
-        await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-        await page.getByRole('button', { name: 'Save estimate & next' }).click();
+        await page.getByRole('button', { name: 'Reveal' }).click();
+        await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+        await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
         await page.getByRole('button', { name: 'Skip', exact: true }).click();
         await openRoomActions(page);
         await page.getByRole('button', { name: 'Finish for now' }).click();
@@ -144,23 +195,24 @@ test('phone header actions remain recognizable', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
-test('revealed individual votes remain visible on phones', async ({ page }) => {
+test('revealed votes show every voter on a number line with a median suggestion', async ({ page }) => {
   await page.goto('/demo');
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  const mobile = (page.viewportSize()?.width ?? 0) <= 700;
-  const votes = page.locator(mobile ? '.mobile-revealed-votes' : '.participant-list');
-  await expect(votes).toBeVisible();
-  await expect(votes).toContainText('Richard');
-  await expect(votes).toContainText('Dinesh');
-  await expect(votes).toContainText('Gilfoyle');
-  await expect(page.locator('.result-label')).toHaveText('Final estimateAverage 2.3');
-  await expect(page.locator('.final-values button')).toHaveText(['1', '2', '3', '4']);
+  await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+  const line = page.getByRole('figure', { name: 'Revealed votes' });
+  await expect(line).toBeVisible();
+  for (const name of ['Richard Hendricks', 'Dinesh Chugtai', 'Gilfoyle']) await expect(line.locator(`[title="${name}"]`)).toBeVisible();
+  await expect(line.getByRole('list', { name: '1: Richard Hendricks' })).toBeVisible();
+  await expect(line.getByRole('list', { name: '4: Gilfoyle' })).toBeVisible();
+  // Votes 1, 2, 4: the median (2) is suggested, not the rounded-up average (3).
+  await expect(line.locator('.vote-line-caption')).toContainText('Suggested 2');
+  await expect(line.getByRole('button', { name: 'Choose 2 points' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(line.locator('.vote-line-tick')).toHaveText(['1', '2', '3', '4']);
+  await expect(page.getByRole('button', { name: 'Save 2 & next' })).toBeEnabled();
 });
 
 test('participant browses ahead without moving the room or voting on the wrong ticket', async ({ page }) => {
   await page.goto('/demo?role=voter');
-  if ((page.viewportSize()?.width ?? 0) <= 1180) await page.getByLabel('Browse agenda').selectOption('q2');
-  else await page.getByRole('button', { name: /02 Add workspace usage limits/ }).click();
+  await browseAgenda(page, 'Add workspace usage limits');
   await expect(page.getByRole('heading', { name: 'Add workspace usage limits', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '1 points, shortcut 1', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Return to current ticket' }).click();
@@ -181,15 +233,15 @@ test('skipped tickets can be revisited from the summary', async ({ page }) => {
 test('visible role switch opens a complete participant demo', async ({ page }) => {
   await page.goto('/demo');
   await page.getByRole('navigation', { name: 'Demo role' }).getByRole('link', { name: 'Participant', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Reveal early' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reveal' })).toHaveCount(0);
   await page.getByRole('button', { name: '1 points, shortcut 1', exact: true }).click();
   await page.getByRole('button', { name: 'Show team votes' }).click();
-  await expect(page.locator('.vote-dock-head')).toContainText('Votes revealed');
+  await expect(page.getByRole('figure', { name: 'Revealed votes' })).toBeVisible();
 });
 
 test('demo timer starts fresh on every visit and on the next ticket', async ({ page }) => {
   await page.goto('/demo');
-  const timer = page.locator('.vote-dock .elapsed-timer');
+  const timer = page.locator('.room-dock .dock-timer');
   await expect(timer).toHaveText(/^Ticket elapsed 0:0[0-2]$/);
   await expect(timer).toHaveText(/^Ticket elapsed 0:0[3-9]$/, { timeout: 10000 });
   await page.reload();
@@ -215,13 +267,13 @@ test('demo role switching preserves votes, progress, and results through browser
   const vote = page.getByRole('button', { name: '2 points, shortcut 2', exact: true });
   await vote.click();
   await page.getByRole('link', { name: 'Facilitator', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Reveal early' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reveal' })).toBeVisible();
   await page.goBack();
   await expect(vote).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Facilitator', exact: true }).click();
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-  await page.getByRole('button', { name: 'Save estimate & next' }).click();
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+  await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
   await page.getByRole('link', { name: 'Participant', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Add workspace usage limits', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Facilitator', exact: true }).click();

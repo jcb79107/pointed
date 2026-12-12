@@ -14,21 +14,23 @@ test('saved notices expire, replacements get a fresh timer, and dismissal works 
   });
   await page.clock.install();
   await page.goto(`${fixture}/?screen=live`);
+  await openRoomActions(page);
   await page.getByRole('button', { name: 'Refresh ticket preview from Linear', exact: true }).click();
-  await expect(page.locator('.room-notice')).toContainText('Ticket preview refreshed');
+  await expect(page.locator('.room-toast')).toContainText('Ticket preview refreshed');
   await page.clock.runFor(2000);
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-  await page.getByRole('button', { name: 'Save estimate & next' }).click();
-  await expect(page.locator('.room-notice [role=status]')).toHaveText('API-342 saved to Linear.');
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+  await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
+  await expect(page.locator('.room-toast [role=status]')).toHaveText('API-342 saved to Linear.');
   await page.clock.runFor(2500);
-  await expect(page.locator('.room-notice')).toBeVisible();
+  await expect(page.locator('.room-toast')).toBeVisible();
   await page.clock.runFor(1500);
-  await expect(page.locator('.room-notice')).toHaveCount(0);
+  await expect(page.locator('.room-toast')).toHaveCount(0);
+  await openRoomActions(page);
   await page.getByRole('button', { name: 'Refresh ticket preview from Linear', exact: true }).click();
   await page.getByRole('button', { name: 'Dismiss notification' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.room-notice')).toHaveCount(0);
+  await expect(page.locator('.room-toast')).toHaveCount(0);
 });
 
 test('summary contents and revisit buttons remain inset with no horizontal overflow', async ({ page, request }, testInfo) => {
@@ -68,14 +70,14 @@ test('estimate conflicts require explicit confirmation and failed overwrites are
     return route.fulfill({ json: { snapshot } });
   });
   await page.goto(`${fixture}/?screen=live`);
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-  await page.getByRole('button', { name: 'Save estimate & next' }).click();
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+  await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Estimate changed in Linear' })).toBeVisible();
   expect(saves).toEqual([{ action: 'finalize', estimate: 2, expectedRoundId: snapshot.round!.id }]);
   await page.getByRole('button', { name: 'Save my estimate' }).click();
-  await expect(page.locator('.room-error')).toHaveText('Estimate changed in Linear');
-  await expect(page.getByRole('button', { name: 'Save estimate & next' })).toBeEnabled();
+  await expect(page.locator('.room-alert')).toHaveText('Estimate changed in Linear');
+  await expect(page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ })).toBeEnabled();
   expect(saves).toEqual([{ action: 'finalize', estimate: 2, expectedRoundId: snapshot.round!.id }, { action: 'finalize', estimate: 2, expectedRoundId: snapshot.round!.id, overwrite: true }]);
 });
 
@@ -100,9 +102,9 @@ test('conflict confirmation keeps its original round after polling and stale sav
     return route.fulfill({ json: { snapshot } });
   });
   await page.goto(`${fixture}/?screen=live`);
-  await page.getByRole('button', { name: 'Reveal early' }).click();
-  await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-  await page.getByRole('button', { name: 'Save estimate & next' }).click();
+  await page.getByRole('button', { name: 'Reveal' }).click();
+  await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+  await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Estimate changed in Linear' })).toBeVisible();
   snapshot.round!.id = 'new-round';
   snapshot.round!.number += 1;
@@ -112,7 +114,7 @@ test('conflict confirmation keeps its original round after polling and stale sav
   await expect(page.getByText(`Round ${snapshot.round!.number} ·`, { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Save my estimate' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.room-error')).toContainText('The voting round changed');
+  await expect(page.locator('.room-alert')).toContainText('The voting round changed');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(saves).toEqual([
     { action: 'finalize', estimate: 2, expectedRoundId: originalRoundId },
@@ -134,7 +136,45 @@ test('skip targets the displayed round and refreshes without retrying a stale ac
   });
   await page.goto(`${fixture}/?screen=live`);
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await expect(page.locator('.room-error')).toContainText('The voting round changed');
+  await expect(page.locator('.room-alert')).toContainText('The voting round changed');
   await expect(page.getByText(`Round ${snapshot.round!.number} ·`, { exact: false })).toBeVisible();
   expect(commands).toEqual([{ action: 'skip', expectedRoundId }]);
+});
+
+test('changing a vote while the first is still sending keeps cards usable and sends the latest choice', async ({ page, request }) => {
+  const snapshot: SessionSnapshot = (await (await request.get(`${fixture}/api/fixture-snapshot`)).json()).snapshot;
+  const me = snapshot.participants.find(p => p.id === snapshot.currentUserId)!;
+  me.votingEnabled = true;
+  snapshot.round!.eligibleVoterIds = [...new Set([...snapshot.round!.eligibleVoterIds, me.id])];
+  const sent: { value: unknown; expectedRoundId: unknown }[] = [];
+  let releaseFirst!: () => void;
+  const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
+  await page.route('**/api/**', route => route.fulfill({ json: { snapshot } }));
+  await page.route('**/api/sessions/*/vote', async route => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    if (sent.length === 1) await firstHeld;
+    me.hasVoted = true;
+    me.vote = body.value;
+    return route.fulfill({ json: { snapshot: structuredClone(snapshot) } });
+  });
+  await page.goto(`${fixture}/?screen=live`);
+  const one = page.getByRole('button', { name: '1 points, shortcut 1', exact: true });
+  const three = page.getByRole('button', { name: '3 points, shortcut 3', exact: true });
+  await one.click();
+  await expect(one).toHaveAttribute('aria-pressed', 'true');
+  // The first request is still pending: no card may be disabled or look faded.
+  await expect(three).toBeEnabled();
+  await three.click();
+  await expect(three).toHaveAttribute('aria-pressed', 'true');
+  await expect(one).toHaveAttribute('aria-pressed', 'false');
+  expect(sent).toHaveLength(1);
+  releaseFirst();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent).toEqual([
+    { value: 1, expectedRoundId: snapshot.round!.id },
+    { value: 3, expectedRoundId: snapshot.round!.id },
+  ]);
+  await expect(three).toHaveAttribute('aria-pressed', 'true');
+  await expect(one).toHaveAttribute('aria-pressed', 'false');
 });

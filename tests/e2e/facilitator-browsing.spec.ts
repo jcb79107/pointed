@@ -1,12 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import { browseAgenda } from './helpers/room-actions';
 
-async function browseSecondTicket(page: Page) {
-  if ((page.viewportSize()?.width ?? 0) <= 1180) {
-    await page.getByLabel('Browse agenda').selectOption('q2');
-  } else {
-    await page.getByRole('button', { name: /02 Add workspace usage limits/ }).click();
-  }
-}
+const browseSecondTicket = (page: Page) => browseAgenda(page, 'Add workspace usage limits');
 
 test('facilitator previews without disturbing votes, then explicitly moves the team', async ({ page }, testInfo) => {
   await page.route('**/api/**', route => route.abort('blockedbyclient'));
@@ -15,7 +10,7 @@ test('facilitator previews without disturbing votes, then explicitly moves the t
   await page.getByRole('link', { name: 'Facilitator', exact: true }).click();
   await browseSecondTicket(page);
   await expect(page.getByRole('status').filter({ hasText: 'The team is on API-342' })).toContainText('The team is on API-342');
-  await expect(page.getByRole('button', { name: 'Reveal early' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reveal' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
   await page.getByRole('heading', { name: 'Add workspace usage limits', exact: true }).click();
   await page.keyboard.press('r');
@@ -25,9 +20,9 @@ test('facilitator previews without disturbing votes, then explicitly moves the t
   await page.getByRole('link', { name: 'Participant', exact: true }).click();
   await expect(page.getByRole('button', { name: '2 points, shortcut 2', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Facilitator', exact: true }).click();
-  await page.getByRole('button', { name: 'Reveal early' }).click();
+  await page.getByRole('button', { name: 'Reveal' }).click();
   await browseSecondTicket(page);
-  await expect(page.getByRole('button', { name: 'Save estimate & next' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ })).toHaveCount(0);
   await page.getByRole('heading', { name: 'Add workspace usage limits', exact: true }).click();
   await page.keyboard.press('n');
   await expect(page.getByRole('status').filter({ hasText: 'The team is on API-342' })).toContainText('The team is on API-342');
@@ -35,9 +30,9 @@ test('facilitator previews without disturbing votes, then explicitly moves the t
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.getByRole('button', { name: 'Move team here' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.browse-notice')).toHaveCount(0);
+  await expect(page.locator('.browse-bar')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Add workspace usage limits', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reveal early' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reveal' })).toBeVisible();
   await page.getByRole('link', { name: 'Participant', exact: true }).click();
   await expect(page.getByRole('button', { name: '2 points, shortcut 2', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('button', { name: 'Move team here' })).toHaveCount(0);

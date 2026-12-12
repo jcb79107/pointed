@@ -9,57 +9,59 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 667 }
   test(`ticket and revealed controls remain usable at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/demo');
-    await page.getByRole('button', { name: 'Reveal early' }).click();
-    const geometry = await page.locator('.room-issue').evaluate(pane => {
-      const ticket = pane.querySelector('.issue-scroll')!.getBoundingClientRect();
-      const dock = pane.querySelector('.vote-dock')!.getBoundingClientRect();
-      const team = document.querySelector('.room-team')!.getBoundingClientRect();
-      return { ticketHeight: ticket.height, ticketBottom: ticket.bottom, dockTop: dock.top, dockBottom: dock.bottom, teamTop: team.top, overflow: document.documentElement.scrollWidth - innerWidth };
+    await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+    await expect(page.getByRole('figure', { name: 'Revealed votes' })).toBeVisible();
+    // Scroll the ticket to its end: the last line must clear the voting dock.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const geometry = await page.evaluate(() => {
+      const ticket = document.querySelector('.ticket')!;
+      const last = ticket.lastElementChild!.getBoundingClientRect();
+      const dock = document.querySelector('.room-dock')!.getBoundingClientRect();
+      const bar = document.querySelector('.room-bar')!.getBoundingClientRect();
+      return { lastBottom: last.bottom, dockTop: dock.top, dockBottom: dock.bottom, dockHeight: dock.height, barBottom: bar.bottom, overflow: document.documentElement.scrollWidth - innerWidth };
     });
-    expect(geometry.ticketHeight).toBeGreaterThan(240);
-    expect(geometry.dockTop).toBeGreaterThanOrEqual(geometry.ticketBottom - 1);
-    if (viewport.width <= 700) expect(geometry.teamTop).toBeGreaterThanOrEqual(geometry.dockBottom - 1);
+    expect(geometry.lastBottom).toBeLessThanOrEqual(geometry.dockTop + 1);
+    expect(geometry.dockBottom).toBeLessThanOrEqual(viewport.height + 1);
+    expect(geometry.dockTop).toBeGreaterThanOrEqual(geometry.barBottom);
     expect(geometry.overflow).toBeLessThanOrEqual(1);
-    await page.locator('.final-values').getByRole('button', { name: '2', exact: true }).click();
-    await page.getByRole('button', { name: 'Save estimate & next' }).click();
+    // Short landscape windows put the dock in the page flow, so it is reached by scrolling.
+    await page.getByRole('button', { name: 'Save 2 & next' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: 'Save 2 & next' })).toBeInViewport();
+    await page.locator('.vote-line').getByRole('button', { name: 'Choose 2 points' }).click();
+    await page.getByRole('button', { name: /^Save \S+ (to Linear|& next)$/ }).click();
     await expect(page.getByRole('heading', { name: 'Add workspace usage limits', exact: true })).toBeInViewport();
     await page.getByRole('button', { name: 'Skip', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Audit log CSV export', exact: true })).toBeInViewport();
-    // Resize without reloading; desktop must recover its split layout.
+    // Resize without reloading; desktop must recover its three-pane layout.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(page.locator('.room-queue')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reveal early' })).toBeInViewport();
+    await expect(page.locator('.room-rail')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reveal', exact: true })).toBeInViewport();
   });
 }
 
 test('participant can read the full ticket and vote on a short phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/demo?role=voter');
-  const ticket = page.locator('.issue-scroll');
+  const ticket = page.locator('.ticket');
   expect(await ticket.evaluate(e => e.clientHeight >= e.scrollHeight - 1)).toBe(true);
   await page.getByRole('button', { name: '3 points, shortcut 3', exact: true }).click();
   await expect(page.getByRole('button', { name: '3 points, shortcut 3', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('header title and actions fit across tablet and desktop breakpoints', async ({ page }) => {
+test('header controls fit on one line across tablet and desktop breakpoints', async ({ page }) => {
   await page.goto('/demo');
-  for (const width of [700, 701, 900, 904, 1024, 1180, 1181, 1280, 1440]) {
+  for (const width of [700, 701, 900, 904, 1024, 1099, 1100, 1180, 1281, 1440]) {
     await page.setViewportSize({ width, height: 954 });
-    const layout = await page.locator('.room-header').evaluate(header => {
-      const bounds = header.getBoundingClientRect();
-      const title = header.querySelector('.room-title')!.getBoundingClientRect();
-      const actionElement = header.querySelector('.room-actions-toggle')!;
-      const actions = (actionElement.getBoundingClientRect().width ? actionElement : header.querySelector('.room-actions')!).getBoundingClientRect();
-      const label = header.querySelector('.room-title b')!;
-      const controls = [...header.querySelectorAll('.room-actions button')].filter(e => e.getBoundingClientRect().width > 0);
+    const layout = await page.locator('.room-bar').evaluate(bar => {
+      const bounds = bar.getBoundingClientRect();
+      const controls = [...bar.querySelectorAll('a, button')].filter(e => e.getBoundingClientRect().width > 0 && !e.closest('.room-popover'));
       return {
-        titleFits: label.clientHeight <= parseFloat(getComputedStyle(label).lineHeight) + 1,
-        separated: title.right <= actions.left,
-        controlsFit: controls.every(e => { const r = e.getBoundingClientRect(); return r.top >= bounds.top && r.bottom <= bounds.bottom && r.right <= bounds.right && e.scrollHeight <= e.clientHeight + 1; }),
+        controlsFit: controls.every(e => { const r = e.getBoundingClientRect(); return r.top >= bounds.top && r.bottom <= bounds.bottom && r.right <= bounds.right + 0.5 && e.scrollHeight <= e.clientHeight + 1; }),
+        noOverlap: controls.every((e, i) => controls.slice(i + 1).every(o => { const a = e.getBoundingClientRect(); const b = o.getBoundingClientRect(); return a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || e.contains(o) || o.contains(e); })),
         overflow: document.documentElement.scrollWidth - innerWidth,
       };
     });
-    expect(layout, `Header at ${width}px`).toEqual({ titleFits: true, separated: true, controlsFit: true, overflow: 0 });
+    expect(layout, `Header at ${width}px`).toEqual({ controlsFit: true, noOverlap: true, overflow: 0 });
   }
   await page.setViewportSize({ width: 904, height: 954 });
   await openRoomActions(page);
@@ -67,17 +69,23 @@ test('header title and actions fit across tablet and desktop breakpoints', async
   await expect(page.getByRole('button', { name: 'Resume 3 remaining' })).toBeVisible();
 });
 
-test('mobile team disclosure shows waiting voters and hides completed controls', async ({ page }) => {
+test('team popover shows waiting voters and role controls on phones, then hides after finishing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/demo');
-  const team = page.getByRole('button', { name: /Team · 4/ });
+  const team = page.getByRole('button', { name: /^Team · 4/ });
   await expect(team).toHaveAttribute('aria-expanded', 'false');
   await team.click();
-  await expect(page.getByRole('img', { name: 'Richard Hendricks: waiting for vote', exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Role for Jared Dunn' })).toBeVisible();
+  await expect(team).toHaveAttribute('aria-expanded', 'true');
+  const popover = page.getByRole('region', { name: 'Team' });
+  await expect(popover.getByRole('img', { name: 'Richard Hendricks: waiting for vote', exact: true })).toBeVisible();
+  await popover.getByRole('button', { name: 'Roles' }).click();
+  await expect(popover.getByRole('combobox', { name: 'Role for Jared Dunn' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await expect(team).toBeFocused();
   await openRoomActions(page);
   await page.getByRole('button', { name: 'Finish for now', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Role for Jared Dunn' })).toHaveCount(0);
-  await expect(page.getByLabel('Browse agenda')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Team · / })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Resume 3 remaining' })).toBeVisible();
 });

@@ -12,18 +12,18 @@ test('long issue navigation, mobile actions, and search scope stay accessible', 
   await page.route('**/api/slack/connection', route => route.fulfill({ json: { destination: null } }));
   await page.route('**/api/linear/issues?*', route => route.fulfill({ json: { issues: [] } }));
   await page.goto(`${fixture}/?screen=live&scenario=long`);
-  await expect(page.locator('.issue-description')).toContainText('Long issue context');
+  await expect(page.locator('.ticket-body')).toContainText('Long issue context');
+  // The voting dock stays reachable without scrolling past a long ticket.
+  await expect(page.getByRole('button', { name: 'Reveal', exact: true })).toBeInViewport();
   if ((page.viewportSize()?.width ?? 0) <= 700) {
-    await expect(page.getByRole('button', { name: 'Actions', exact: true })).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('.room-title b')).toHaveText(snapshot.title);
-    await page.getByRole('button', { name: 'View voting controls', exact: true }).click();
-    await expect(page.locator('.vote-dock')).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Reveal early' })).toBeInViewport();
+    const menu = page.getByRole('button', { name: 'Session menu', exact: true });
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await openRoomActions(page);
-    await page.getByRole('button', { name: 'Copy link', exact: true }).focus();
+    await expect(page.getByRole('region', { name: 'Session menu' }).locator('.menu-title')).toHaveText(snapshot.title);
+    await page.getByRole('region', { name: 'Session menu' }).getByRole('button', { name: 'Copy invite link' }).focus();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Actions', exact: true })).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Actions', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(menu).toBeFocused();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
   }
   await openRoomActions(page);
   await expect(page.getByRole('link', { name: 'Set up Slack' })).toHaveAttribute('href', '/settings#slack');
@@ -60,7 +60,7 @@ test('zero voters has truthful status and joins through the existing role comman
   await page.goto(`${fixture}/?screen=live&scenario=waiting`);
   await expect(page.getByText('Waiting for voters', { exact: true })).toBeVisible();
   await expect(page.getByText('Elapsed time includes waiting while this ticket is open.')).toBeVisible();
-  await expect(page.locator('.vote-dock .elapsed-timer')).toContainText('Ticket elapsed');
+  await expect(page.locator('.room-dock .dock-timer')).toContainText('Ticket elapsed');
   const bounds = await page.locator('.no-voters').evaluate(el => {
     const r = el.getBoundingClientRect();
     return [...el.querySelectorAll('button')].every(b => { const x = b.getBoundingClientRect(); return x.left >= r.left && x.right <= r.right; });

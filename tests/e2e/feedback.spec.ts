@@ -44,7 +44,7 @@ test('feedback explains attachments, preserves drafts, and sends nothing on canc
   await expect(dialog).toContainText('Replay is off by default');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
   await page.keyboard.press('r');
-  await expect(page.locator('.final-values')).toHaveCount(0);
+  await expect(page.locator('.vote-line')).toHaveCount(0);
   await dialog.getByLabel('What happened, or what would you change?').fill('The queue jumps when I move a ticket.');
   await dialog.getByLabel('Screenshot').setInputFiles({ name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') });
   await expect(dialog.getByRole('alert')).toContainText('Choose a PNG');
@@ -82,7 +82,7 @@ test('recording requires opt-in and can be excluded from a feedback submission',
   await dialog.getByRole('button', { name: 'Start recording to reproduce a problem' }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByText('Recording locally')).toBeVisible();
-  await page.getByRole('button', { name: 'Reveal early' }).click();
+  await page.getByRole('button', { name: 'Reveal' }).click();
   expect(envelopes).toHaveLength(0);
   await openRoomActions(page);
   await trigger.click();
@@ -94,7 +94,7 @@ test('recording requires opt-in and can be excluded from a feedback submission',
   await openRoomActions(page);
   await trigger.click();
   await dialog.getByRole('button', { name: 'Start recording to reproduce a problem' }).click();
-  await page.getByRole('button', { name: 'Start another round' }).click();
+  await page.getByRole('button', { name: 'Vote again' }).click();
   await openRoomActions(page);
   await trigger.click();
   await expect(dialog.getByLabel('Attach my recording')).toBeChecked();

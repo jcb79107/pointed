@@ -8,20 +8,20 @@ import { FeedbackButton } from "@/components/FeedbackButton";
 
 import type Pusher from "pusher-js";
 import {
-  ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleDot,
   CirclePlus,
   Copy,
+  Ellipsis,
   ExternalLink,
   Eye,
-  EyeOff,
   Keyboard,
+  Link2,
   LoaderCircle,
   PauseCircle,
   RefreshCw,
-  RotateCcw,
   Search,
   SkipForward,
   Trash2,
@@ -37,6 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type React from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -60,7 +61,7 @@ import {
   figmaPreviewTitle,
   isFigmaUrl,
 } from "@/lib/figma";
-import { STALE_ROUND, nextPendingItemId, roundedUpAverageVote } from "@/lib/rounds";
+import { STALE_ROUND, nextPendingItemId, summarizeVotes } from "@/lib/rounds";
 import { shouldClearRoom } from "@/lib/room-access";
 import { accumulatedElapsedSeconds } from "@/lib/timing";
 
@@ -220,10 +221,9 @@ function LiveRoomContent({
     return result;
   }, [checkRoomAccess]);
   const [roomSnapshot, setSnapshot] = useState(initialSnapshot);
-  const [teamExpanded, setTeamExpanded] = useState(false);
-  const [actionsExpanded, setActionsExpanded] = useState(false);
-  const actionsTrigger = useRef<HTMLButtonElement>(null);
-  const voteDock = useRef<HTMLDivElement>(null);
+  const [openMenu, setOpenMenu] = useState<"agenda" | "more" | "team" | null>(null);
+  const [managingRoles, setManagingRoles] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
   // Demo role navigation changes the viewer, not the simulated session.
   const snapshot = demoMode ? {
     ...roomSnapshot,
@@ -234,7 +234,6 @@ function LiveRoomContent({
   const [browsingId, setBrowsingId] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<SessionSnapshot["queue"][number] | null>(null);
   const [conflict, setConflict] = useState<{ action: string; payload: Record<string, unknown>; message: string } | null>(null);
-  const [voteBusy, setVoteBusy] = useState(false);
   const [refreshingIssue, setRefreshingIssue] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewNotice, setPreviewNotice] = useState<string | null>(null);
@@ -284,6 +283,17 @@ function LiveRoomContent({
     const timeout = window.setTimeout(() => setPreviewNotice(null), 4000);
     return () => window.clearTimeout(timeout);
   }, [previewNotice]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".room-popover-anchor") || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      setOpenMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [openMenu]);
 
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
   const addIssueDialogRef = useRef<HTMLElement>(null);
@@ -443,9 +453,9 @@ function LiveRoomContent({
     // A new ticket must start at its title, including when the facilitator
     // advances from controls below the ticket on a scrolling phone layout.
     const pane = issuePaneRef.current;
-    pane?.querySelector(".issue-scroll")?.scrollTo({ top: 0, behavior: "instant" });
-    if (window.matchMedia("(max-width: 700px), (max-height: 600px)").matches) {
-      pane?.scrollIntoView({ block: "start", behavior: "instant" });
+    pane?.scrollTo({ top: 0, behavior: "instant" });
+    if (pane && pane.getBoundingClientRect().top < 0) {
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
   }, [viewedItemId]);
   const browsing = Boolean(viewedItem && viewedItem.id !== activeItem?.id);
@@ -459,12 +469,6 @@ function LiveRoomContent({
   const revealed =
     snapshot.round?.status === "revealed" ||
     snapshot.round?.status === "finalized";
-  const completed = snapshot.queue.filter(
-    (item) =>
-      item.groomingOutcome !== null ||
-      item.status === "estimated" ||
-      item.status === "skipped",
-  ).length;
   const attachedFigmaDesigns =
     viewedItem?.attachments?.filter(
       (attachment) =>
@@ -501,6 +505,8 @@ function LiveRoomContent({
   const submittedVoteCount = eligibleParticipants.filter(
     (participant) => participant.hasVoted,
   ).length;
+  // Revealing an empty round shows nothing. The demo simulates teammates' votes at reveal.
+  const canReveal = demoMode || submittedVoteCount > 0;
   const eligibleVoterCount = snapshot.round?.eligibleVoterIds.length ?? 0;
   const revealedVotes = eligibleParticipants
     .map((participant) => participant.vote)
@@ -513,18 +519,22 @@ function LiveRoomContent({
           item.title.toLowerCase().includes(normalizedAddIssueQuery),
       )
     : null;
-  const averageResult = revealed
-    ? roundedUpAverageVote(
+  const voteSummary = revealed
+    ? summarizeVotes(
         revealedVotes,
         snapshot.estimateCards.map((card) => card.value),
       )
     : null;
-  const suggestedFinalEstimate = averageResult?.estimate ?? null;
+  const suggestedFinalEstimate = voteSummary?.estimate ?? null;
   const selectedFinalEstimate =
     finalEstimate && finalEstimate.roundId === snapshot.round?.id
       ? finalEstimate.value
       : suggestedFinalEstimate;
 
+  // Votes never disable the cards: the latest choice wins and is sent once the
+  // request in flight settles, so the selected card stays visible throughout.
+  const voteInFlight = useRef(false);
+  const queuedVote = useRef<VoteValue | null>(null);
   async function vote(value: VoteValue) {
     setError(null);
     if (demoMode) {
@@ -533,31 +543,43 @@ function LiveRoomContent({
       );
       return;
     }
-    setVoteBusy(true);
     setSnapshot((current) =>
       optimisticVote(current, current.currentUserId, value),
     );
+    if (voteInFlight.current) {
+      queuedVote.current = value;
+      return;
+    }
+    voteInFlight.current = true;
+    const roundId = snapshot.round?.id;
+    let next: VoteValue | null = value;
     try {
-      const { data, response } = await requestRoomJson<RoomApiResponse>(
-        `/api/sessions/${snapshot.id}/vote`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ value, expectedRoundId: snapshot.round?.id }),
-        },
-      );
-      if (!response.ok || !data.snapshot) {
-        throw new Error(data.error ?? "Could not submit your vote");
+      while (next !== null) {
+        const sent: VoteValue = next;
+        const { data, response } = await requestRoomJson<RoomApiResponse>(
+          `/api/sessions/${snapshot.id}/vote`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ value: sent, expectedRoundId: roundId }),
+          },
+        );
+        if (!response.ok || !data.snapshot) {
+          throw new Error(data.error ?? "Could not submit your vote");
+        }
+        next = queuedVote.current !== null && queuedVote.current !== sent ? queuedVote.current : null;
+        queuedVote.current = null;
+        if (next === null) setSnapshot(data.snapshot);
       }
-      setSnapshot(data.snapshot);
       setSyncState("connected");
     } catch (caught) {
+      queuedVote.current = null;
       setError(
         caught instanceof Error ? caught.message : "Could not submit your vote",
       );
       await refresh();
     } finally {
-      setVoteBusy(false);
+      voteInFlight.current = false;
     }
   }
 
@@ -1012,7 +1034,23 @@ function LiveRoomContent({
       void copyInvite();
       return;
     }
-    if (canVote && !voteBusy && /^[1-9]$/.test(key)) {
+    if (event.key === "Escape" && openMenu) {
+      setOpenMenu(null);
+      menuTrigger.current?.focus();
+      return;
+    }
+    if (event.key === "Escape" && browsing) {
+      setBrowsingId(null);
+      return;
+    }
+    if ((key === "j" || key === "k") && snapshot.queue.length > 0) {
+      event.preventDefault();
+      const index = snapshot.queue.findIndex((item) => item.id === viewedItem?.id);
+      const target = snapshot.queue[Math.min(snapshot.queue.length - 1, Math.max(0, index + (key === "j" ? 1 : -1)))];
+      if (target) setBrowsingId(target.id === activeItem?.id ? null : target.id);
+      return;
+    }
+    if (canVote && /^[1-9]$/.test(key)) {
       const card = snapshot.estimateCards[Number(key) - 1];
       if (card) {
         event.preventDefault();
@@ -1020,7 +1058,7 @@ function LiveRoomContent({
       }
       return;
     }
-    if (isFacilitator && !browsing && key === "r" && !revealed && !busy) {
+    if (isFacilitator && !browsing && key === "r" && !revealed && !busy && eligibleVoterCount > 0 && canReveal) {
       event.preventDefault();
       void action("reveal");
       return;
@@ -1046,132 +1084,266 @@ function LiveRoomContent({
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  return (
-    <main
-      className={`room-shell ${
-        isFacilitator ? "facilitator-view" : "participant-view"
-      }`}
-    >
-      <header className="room-header">
-        <div className="room-title">
-          <Brand compact href={demoMode ? "/" : "/sessions"} />
-          <Link aria-label="Back to sessions" href="/sessions">
-            <ArrowLeft size={15} />
-          </Link>
-          <div>
-            <b>{snapshot.title}</b>
-            <span>
-              {snapshot.status === "live" && <i className="live-dot" />}
-              {demoMode ? "Demo session" : snapshot.status === "live" ? "Live session" : snapshot.status === "ended" ? "Ended" : "Draft"}
-            </span>
-          </div>
-        </div>
-        <div className="room-progress">
-          <span>
-            {snapshot.queue.filter(item => item.status === "estimated").length} estimated · {snapshot.queue.filter(item => item.status === "skipped").length} skipped · {snapshot.queue.length - completed} remaining
-          </span>
-          <div>
-            <i
-              style={{
-                width: `${snapshot.queue.length ? (completed / snapshot.queue.length) * 100 : 0}%`,
-              }}
-            />
-          </div>
-          <ElapsedTimer
-            activeStartedAt={snapshot.activeStartedAt}
-            baseSeconds={snapshot.elapsedSeconds}
-            label="Session elapsed"
+  const voterRole = isFacilitator ? "facilitator" : isEligibleVoter ? "voter" : "observer";
+  const live = snapshot.status === "live";
+  const showDock = Boolean(activeItem) && live;
+  const estimated = snapshot.queue.filter((item) => item.status === "estimated").length;
+  const activeIndex = snapshot.queue.findIndex((item) => item.id === activeItem?.id);
+  const chooseFinal = (value: number) =>
+    snapshot.round && setFinalEstimate({ roundId: snapshot.round.id, value });
+  const finalLabel = selectedFinalEstimate === null ? "" : voteLabel(selectedFinalEstimate, snapshot.estimateCards);
+  const roundStatus = (() => {
+    if (!snapshot.round) return "";
+    if (browsing) return `Return to ${activeItem?.identifier ?? "the current ticket"} to vote`;
+    if (revealed && voteSummary) {
+      return voteSummary.unanimous
+        ? `Everyone chose ${voteLabel(voteSummary.min, snapshot.estimateCards)}`
+        : `Votes from ${voteLabel(voteSummary.min, snapshot.estimateCards)} to ${voteLabel(voteSummary.max, snapshot.estimateCards)}`;
+    }
+    if (revealed) return "No votes this round";
+    if (canVote && !me?.hasVoted) return "Pick an estimate";
+    if (canVote) return "Voted · change it until reveal";
+    if (eligibleVoterCount > 0 && submittedVoteCount === eligibleVoterCount) return "Everyone has voted";
+    return `${submittedVoteCount} of ${eligibleVoterCount} voted`;
+  })();
+  // A second round is worth naming: it tells everyone this is a re-vote.
+  const statusLine = snapshot.round && snapshot.round.number > 1 && !browsing
+    ? `Round ${snapshot.round.number} · ${roundStatus}`
+    : roundStatus;
+
+  function toggleMenu(menu: "agenda" | "more" | "team", trigger: HTMLButtonElement) {
+    menuTrigger.current = trigger;
+    setOpenMenu((current) => (current === menu ? null : menu));
+  }
+
+  function browseTo(itemId: string) {
+    setOpenMenu(null);
+    setBrowsingId(itemId === activeItem?.id ? null : itemId);
+  }
+
+  const teamPanel = (
+    <>
+      <div className="dock-team-head">
+        <span>Team</span>
+        <span className="rail-count">{snapshot.participants.length}</span>
+        {isFacilitator && (
+          <button aria-pressed={managingRoles} className="room-link" onClick={() => setManagingRoles((current) => !current)} type="button">
+            {managingRoles ? "Done" : "Roles"}
+          </button>
+        )}
+      </div>
+      <ul className="team-list">
+        {snapshot.participants.map((person) => (
+          <Participant
+            cards={snapshot.estimateCards}
+            editable={isFacilitator && managingRoles}
+            key={person.id}
+            onRole={(role, votingEnabled) =>
+              void action("participant-role", {
+                participantUserId: person.id,
+                role,
+                votingEnabled,
+                addToCurrentRound: votingEnabled,
+              })
+            }
+            online={demoMode || onlineIds.has(person.id)}
+            person={person}
+            revealed={revealed}
           />
-        </div>
-        <button ref={actionsTrigger} type="button" className="room-actions-toggle" aria-expanded={actionsExpanded} aria-controls="room-actions" onClick={() => setActionsExpanded(!actionsExpanded)}>Actions</button>
-        <div id="room-actions" className={`room-actions ${actionsExpanded ? "actions-expanded" : ""}`} onKeyDown={(event) => { if (event.key === "Escape" && !(event.target as HTMLElement).closest("dialog, [role=dialog]")) { setActionsExpanded(false); actionsTrigger.current?.focus(); } }}>
-          <FeedbackButton compact />
-          <button
-            aria-expanded={shortcutsOpen}
-            aria-label="Keyboard shortcuts"
-            className="shortcut-help-button"
-            onClick={() => setShortcutsOpen((current) => !current)}
-            title="Keyboard shortcuts (?)"
-            type="button"
-          >
-            <Keyboard size={16} />
-          </button>
-          {isFacilitator && snapshot.status === "live" && !demoMode && (
+        ))}
+      </ul>
+    </>
+  );
+
+  const agendaItems = (
+    <ol className="agenda-list">
+      {snapshot.queue.map((item, index) => {
+        const canRemove = isFacilitator && !demoMode && item.status === "pending";
+        const isActive = item.id === snapshot.activeItemId;
+        return (
+          <li className="agenda-row" key={item.id}>
             <button
-              aria-label="Add ticket"
-              className="mobile-add-ticket-button"
-              onClick={openAddIssue}
-              title="Add ticket"
-              type="button"
-            >
-              <CirclePlus size={16} />
-            </button>
-          )}
-          <button
-            className="copy-invite-button"
-            onClick={copyInvite}
-            type="button"
-          >
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-            {copied ? "Copied" : "Copy link"}
-          </button>
-          {isFacilitator && !demoMode && <SlackInviteButton sessionId={snapshot.id} title={snapshot.title} teamName={snapshot.teamName} issueCount={snapshot.queue.length} code={snapshot.code} />}
-          {isFacilitator && snapshot.status === "live" && (
-            <button
-              aria-label="Finish for now"
-              title="Finish for now"
-              className="finish-session-button"
+              aria-current={item.id === viewedItem?.id ? "true" : undefined}
+              className={`agenda-item${isActive ? " is-active" : ""} is-${item.status}`}
               disabled={busy}
-              onClick={() => void action("finish")}
+              onClick={() => browseTo(item.id)}
               type="button"
             >
-              <PauseCircle size={15} /> <span>Finish for now</span>
+              <span className="agenda-mark" aria-hidden="true">
+                {item.status === "estimated" ? <CheckCircle2 size={14} /> : item.status === "skipped" ? <SkipForward size={14} /> : isActive ? <CircleDot size={14} /> : String(index + 1)}
+              </span>
+              <span className="agenda-text">
+                <span className="agenda-title">{item.title}</span>
+                <span className="agenda-meta">
+                  {item.identifier}
+                  {isActive && " · Now"}
+                  {item.groomingOutcome && item.groomingOutcome !== "ready" ? ` · ${groomingOutcomeLabel(item.groomingOutcome)}` : ""}
+                </span>
+              </span>
+              {item.finalEstimate !== null && (
+                <span className="agenda-estimate">{voteLabel(item.finalEstimate, snapshot.estimateCards)}</span>
+              )}
             </button>
-          )}
-          {isFacilitator && !demoMode && (
+            {canRemove && (
+              <button
+                aria-label={`Remove ${item.identifier} from session`}
+                className="agenda-remove"
+                disabled={busy}
+                onClick={() => setConfirmTarget({ type: "remove-issue", item })}
+                title="Remove from session"
+                type="button"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+
+  return (
+    <main className={`room room--${voterRole}${showDock ? " has-dock" : ""}`} data-phase={revealed ? "revealed" : "voting"}>
+      <header className="room-bar">
+        <Brand compact href={demoMode ? "/" : "/sessions"} />
+        <span className="room-name" title={snapshot.title}>{snapshot.title}</span>
+        {snapshot.queue.length > 0 && snapshot.status !== "draft" && (
+          <div className="room-popover-anchor room-agenda-trigger">
             <button
-              aria-label="Delete session"
-              className="icon-button delete-session-button"
-              disabled={busy}
-              onClick={() => setConfirmTarget({ type: "delete-session" })}
-              title="Delete session"
+              aria-expanded={openMenu === "agenda"}
+              aria-haspopup="true"
+              aria-label="Agenda"
+              className="room-chip"
+              onClick={(event) => toggleMenu("agenda", event.currentTarget)}
               type="button"
             >
-              <Trash2 size={17} />
+              <span className="mono">{(viewedItem ?? activeItem)?.identifier ?? "Agenda"}</span>
+              {activeIndex >= 0 && <span className="room-chip-sub">{activeIndex + 1} of {snapshot.queue.length}</span>}
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {openMenu === "agenda" && (
+              <div className="room-popover room-popover--agenda" role="region" aria-label="Agenda">
+                {agendaItems}
+              </div>
+            )}
+          </div>
+        )}
+        {snapshot.queue.length > 0 && (
+          <div className="room-steps" role="img" aria-label={`${estimated} of ${snapshot.queue.length} estimated`}>
+            {snapshot.queue.map((item) => (
+              <i className={item.status === "estimated" || item.status === "skipped" ? "is-done" : item.id === snapshot.activeItemId ? "is-now" : ""} key={item.id} />
+            ))}
+          </div>
+        )}
+        <div className="room-bar-end">
+          {demoMode && (
+            <nav aria-label="Demo role" className="room-demo-roles">
+              <span>Demo</span>
+              <Link aria-current={isFacilitator ? "page" : undefined} href="/demo">Facilitator</Link>
+              <Link aria-current={!isFacilitator ? "page" : undefined} href="/demo?role=voter">Participant</Link>
+            </nav>
+          )}
+          {snapshot.round && live && (
+            <div className="room-popover-anchor">
+              <button
+                aria-expanded={openMenu === "team"}
+                aria-label={`Team · ${snapshot.participants.length} people, ${submittedVoteCount} of ${eligibleVoterCount} voted`}
+                className="room-presence"
+                onClick={(event) => toggleMenu("team", event.currentTarget)}
+                type="button"
+              >
+                <span className="room-presence-count" aria-hidden="true">{submittedVoteCount}/{eligibleVoterCount}</span>
+                <span className="avatars" aria-hidden="true">
+                  {eligibleParticipants.slice(0, 6).map((person) => (
+                    <Avatar key={person.id} name={person.name} state={person.hasVoted ? "voted" : "waiting"} />
+                  ))}
+                </span>
+              </button>
+              {openMenu === "team" && (
+                <div className="room-popover room-popover--team" role="region" aria-label="Team">
+                  {teamPanel}
+                </div>
+              )}
+            </div>
+          )}
+          {isFacilitator && snapshot.status !== "ended" && (
+            <button aria-label={copied ? "Invite link copied" : "Copy invite link"} className="room-button room-invite" onClick={copyInvite} type="button">
+              {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
+              <span className="room-button-label" aria-hidden="true">{copied ? "Copied" : "Invite"}</span>
             </button>
           )}
+          <div className="room-popover-anchor">
+            <button
+              aria-expanded={openMenu === "more"}
+              aria-haspopup="true"
+              aria-label="Session menu"
+              className="room-button room-button--icon"
+              onClick={(event) => toggleMenu("more", event.currentTarget)}
+              type="button"
+            >
+              <Ellipsis size={17} />
+            </button>
+            <div className="room-popover room-popover--menu" hidden={openMenu !== "more"} role="region" aria-label="Session menu">
+              <p className="menu-title">{snapshot.title}</p>
+              {snapshot.status !== "ended" && (
+                <button className="menu-item" onClick={() => { void copyInvite(); setOpenMenu(null); }} type="button">
+                  <Link2 size={15} /> {copied ? "Copied" : "Copy invite link"} <kbd>C</kbd>
+                </button>
+              )}
+              {isFacilitator && !demoMode && snapshot.status !== "ended" && (
+                <div className="menu-item-host"><SlackInviteButton sessionId={snapshot.id} title={snapshot.title} teamName={snapshot.teamName} issueCount={snapshot.queue.length} code={snapshot.code} /></div>
+              )}
+              {isFacilitator && live && !demoMode && (
+                <button className="menu-item" onClick={() => { setOpenMenu(null); openAddIssue(); }} type="button">
+                  <CirclePlus size={15} /> Add ticket
+                </button>
+              )}
+              {activeItem && !demoMode && (
+                <button className="menu-item" aria-label="Refresh ticket preview from Linear" disabled={refreshingIssue || browsing} onClick={() => { setOpenMenu(null); void refreshLinearPreview(); }} type="button">
+                  <RefreshCw className={refreshingIssue ? "spin" : ""} size={15} /> {refreshingIssue ? "Refreshing…" : "Refresh from Linear"}
+                </button>
+              )}
+              <button className="menu-item" aria-expanded={shortcutsOpen} onClick={() => { setOpenMenu(null); setShortcutsOpen(true); }} type="button">
+                <Keyboard size={15} /> Keyboard shortcuts <kbd>?</kbd>
+              </button>
+              <div className="menu-item-host"><FeedbackButton /></div>
+              {isFacilitator && live && (
+                <button className="menu-item" disabled={busy} onClick={() => { setOpenMenu(null); void action("finish"); }} type="button">
+                  <PauseCircle size={15} /> Finish for now
+                </button>
+              )}
+              {isFacilitator && !demoMode && (
+                <>
+                  <hr />
+                  <button className="menu-item menu-item--danger" disabled={busy} onClick={() => { setOpenMenu(null); setConfirmTarget({ type: "delete-session" }); }} type="button">
+                    <Trash2 size={15} /> Delete session
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
         </div>
         {shortcutsOpen && (
-          <section
-            aria-label="Keyboard shortcuts"
-            className="shortcut-panel"
-            role="dialog"
-          >
-            <div><b>Keyboard shortcuts</b><button aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)} type="button"><X size={14} /></button></div>
+          <section aria-label="Keyboard shortcuts" className="room-popover room-shortcuts" role="dialog">
+            <div className="room-shortcuts-head">
+              <b>Keyboard shortcuts</b>
+              <button aria-label="Close shortcuts" className="room-button room-button--icon" onClick={() => setShortcutsOpen(false)} type="button"><X size={14} /></button>
+            </div>
             <dl>
-              {canVote && <><dt>1–9</dt><dd>Choose a pointing card</dd></>}
-              {isFacilitator && !browsing && !revealed && <><dt>R</dt><dd>Reveal this round</dd></>}
-              {isFacilitator && !browsing && revealed && <><dt>N</dt><dd>Apply estimate and advance</dd></>}
+              {isEligibleVoter && <><dt>1–9</dt><dd>Choose an estimate</dd></>}
+              {isFacilitator && <><dt>R</dt><dd>Reveal votes</dd><dt>N</dt><dd>Save estimate and go to the next ticket</dd></>}
+              <dt>J / K</dt><dd>Read the next or previous ticket</dd>
+              <dt>Esc</dt><dd>Back to the current ticket</dd>
               <dt>C</dt><dd>Copy invite link</dd>
-              <dt>?</dt><dd>Open or close this help</dd>
+              <dt>?</dt><dd>Show or hide shortcuts</dd>
             </dl>
           </section>
         )}
       </header>
 
-      {demoMode && (
-        <div className="demo-notice" role="note">
-          <span>Demo · Nothing is saved to Linear.</span>
-          <nav aria-label="Demo role"><Link aria-current={isFacilitator ? "page" : undefined} href="/demo">Facilitator</Link><Link aria-current={!isFacilitator ? "page" : undefined} href="/demo?role=voter">Participant</Link></nav>
-        </div>
-      )}
-      {error && <div className="room-error" role="alert">{error}</div>}
-      {previewNotice && <div className="room-notice">
-        <span role="status">{previewNotice}</span>
-        <button type="button" aria-label="Dismiss notification" onClick={() => setPreviewNotice(null)}><X size={16} aria-hidden="true" /></button>
-      </div>}
+      {error && <div className="room-alert" role="alert">{error}</div>}
       {syncState !== "connected" && (
-        <div className="room-sync-status" role="status">
+        <div className="room-sync" role="status">
           <LoaderCircle className={syncState === "reconnecting" ? "spin" : ""} size={14} />
           <span>
             {syncState === "offline"
@@ -1180,9 +1352,14 @@ function LiveRoomContent({
                 ? "Linear access is temporarily unavailable. Showing the last saved room while we retry."
                 : "Reconnecting to the session…"}
           </span>
-          <button onClick={() => void refresh()} type="button">
-            Retry now
-          </button>
+          <button onClick={() => void refresh()} type="button">Retry now</button>
+        </div>
+      )}
+      {previewNotice && (
+        <div className="room-toast">
+          <Check size={15} aria-hidden="true" />
+          <span role="status">{previewNotice}</span>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setPreviewNotice(null)}><X size={14} aria-hidden="true" /></button>
         </div>
       )}
 
@@ -1190,34 +1367,18 @@ function LiveRoomContent({
         <div
           className="modal-backdrop"
           onMouseDown={(event) => {
-            if (
-              event.target === event.currentTarget &&
-              !addIssueSearching &&
-              !addingIssueId
-            ) {
+            if (event.target === event.currentTarget && !addIssueSearching && !addingIssueId) {
               setAddIssueOpen(false);
             }
           }}
         >
-          <section
-            aria-labelledby="add-issue-title"
-            aria-modal="true"
-            className="issue-picker-modal"
-            ref={addIssueDialogRef}
-            role="dialog"
-          >
+          <section aria-labelledby="add-issue-title" aria-modal="true" className="issue-picker-modal" ref={addIssueDialogRef} role="dialog">
             <div className="issue-picker-heading">
               <div>
                 <h2 id="add-issue-title">Add a Linear ticket</h2>
                 <p>Unpointed tickets will be added to the end of the agenda.</p>
               </div>
-              <button
-                aria-label="Close"
-                className="icon-button"
-                disabled={Boolean(addingIssueId)}
-                onClick={() => setAddIssueOpen(false)}
-                type="button"
-              >
+              <button aria-label="Close" className="icon-button" disabled={Boolean(addingIssueId)} onClick={() => setAddIssueOpen(false)} type="button">
                 <X size={17} />
               </button>
             </div>
@@ -1230,24 +1391,12 @@ function LiveRoomContent({
                 aria-describedby="ticket-search-scope"
                 autoFocus
                 onChange={(event) => setAddIssueQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    void searchAdditionalIssues();
-                  }
-                }}
+                onKeyDown={(event) => { if (event.key === "Enter") void searchAdditionalIssues(); }}
                 placeholder="Search title or KEY-123…"
                 value={addIssueQuery}
               />
-              <button
-                disabled={addIssueSearching}
-                onClick={() => void searchAdditionalIssues()}
-                type="button"
-              >
-                {addIssueSearching
-                  ? "Searching…"
-                  : addIssueQuery.trim()
-                    ? "Search"
-                    : "Show recent"}
+              <button disabled={addIssueSearching} onClick={() => void searchAdditionalIssues()} type="button">
+                {addIssueSearching ? "Searching…" : addIssueQuery.trim() ? "Search" : "Show recent"}
               </button>
             </div>
             {error && <div className="form-error issue-picker-error">{error}</div>}
@@ -1260,13 +1409,7 @@ function LiveRoomContent({
               ) : addIssueResults.length === 0 ? (
                 <div className="issue-picker-empty">
                   {addQueuedMatch ? <Check size={20} /> : <Search size={20} />}
-                  <b>
-                    {addQueuedMatch
-                      ? "Already in the agenda"
-                      : addIssueHasSearched
-                        ? "No matching tickets"
-                        : "Find one ticket to add"}
-                  </b>
+                  <b>{addQueuedMatch ? "Already in the agenda" : addIssueHasSearched ? "No matching tickets" : "Find one ticket to add"}</b>
                   <p>
                     {addQueuedMatch
                       ? `${addQueuedMatch.identifier} is already part of this session.`
@@ -1277,22 +1420,12 @@ function LiveRoomContent({
                 </div>
               ) : (
                 addIssueResults.map((issue) => (
-                  <button
-                    disabled={Boolean(addingIssueId)}
-                    key={issue.id}
-                    onClick={() => void addIssue(issue)}
-                    type="button"
-                  >
+                  <button disabled={Boolean(addingIssueId)} key={issue.id} onClick={() => void addIssue(issue)} type="button">
                     <span>
                       <b>{issue.title}</b>
-                      <small>
-                        {issue.identifier} ·{" "}
-                        {issue.priorityLabel ?? "No priority"}
-                      </small>
+                      <small>{issue.identifier} · {issue.priorityLabel ?? "No priority"}</small>
                     </span>
-                    <em>
-                      {addingIssueId === issue.id ? "Adding…" : "Add"}
-                    </em>
+                    <em>{addingIssueId === issue.id ? "Adding…" : "Add"}</em>
                   </button>
                 ))
               )}
@@ -1303,11 +1436,7 @@ function LiveRoomContent({
 
       <ConfirmDialog
         busy={busy}
-        confirmLabel={
-          confirmTarget?.type === "delete-session"
-            ? "Delete session"
-            : "Remove ticket"
-        }
+        confirmLabel={confirmTarget?.type === "delete-session" ? "Delete session" : "Remove ticket"}
         description={
           confirmTarget?.type === "delete-session"
             ? `Delete “${snapshot.title}” and its vote history?`
@@ -1322,344 +1451,116 @@ function LiveRoomContent({
         }
         onCancel={() => setConfirmTarget(null)}
         onConfirm={() => {
-          if (confirmTarget?.type === "delete-session") {
-            void deleteSession();
-          } else if (confirmTarget?.type === "remove-issue") {
-            void removeIssue(confirmTarget.item);
-          }
+          if (confirmTarget?.type === "delete-session") void deleteSession();
+          else if (confirmTarget?.type === "remove-issue") void removeIssue(confirmTarget.item);
         }}
         open={confirmTarget !== null}
-        title={
-          confirmTarget?.type === "delete-session"
-            ? "Delete this pointing session?"
-            : "Remove this ticket?"
-        }
+        title={confirmTarget?.type === "delete-session" ? "Delete this pointing session?" : "Remove this ticket?"}
       />
-
       <ConfirmDialog open={Boolean(conflict)} variant="primary" title="Estimate changed in Linear" description={conflict?.message ?? ""} detail="Review the change before replacing the existing estimate." confirmLabel="Save my estimate" onCancel={() => setConflict(null)} onConfirm={() => { if (conflict) { const next = conflict; setConflict(null); void action(next.action, next.payload, true); } }} />
-      {snapshot.status !== "ended" && (
-        <div className="mobile-agenda-nav">
-          <label>
-            Browse agenda
-            <select
-              disabled={busy}
-              value={viewedItem?.id ?? ""}
-              onChange={event => setBrowsingId(event.target.value === activeItem?.id ? null : event.target.value)}
-            >
-              <option value="" disabled>Choose a ticket</option>
-              {snapshot.queue.map(item => (
-                <option key={item.id} value={item.id}>
-                  {item.identifier} · {item.status === "active" ? "Current" : item.status}
-                  {item.id !== viewedItem?.id && ` · ${item.title}`}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      <section className="room-grid">
-        <aside className="room-queue">
-          <div className="pane-heading">
-            <span>Agenda</span>
-            <div className="agenda-heading-actions">
-              <b>{snapshot.queue.length}</b>
-              {isFacilitator &&
-                snapshot.status === "live" &&
-                !demoMode && (
-                  <button onClick={openAddIssue} type="button">
-                    <CirclePlus size={14} /> Add
-                  </button>
-                )}
-            </div>
-          </div>
-          <div className="room-queue-list">
-            {snapshot.queue.map((item, index) => {
-              const canRemove =
-                isFacilitator &&
-                !demoMode &&
-                item.status === "pending";
-              return (
-                <div className="room-ticket-row" key={item.id}>
-                  <button
-                    className={`room-ticket ${item.id === snapshot.activeItemId ? "active" : ""} ${item.status}`}
-                    disabled={busy}
-                    onClick={() =>
-                      setBrowsingId(item.id === activeItem?.id ? null : item.id)
-                    }
-                    type="button"
-                  >
-                    <span className="ticket-index">
-                      {item.status === "skipped" ? (
-                        <SkipForward size={15} />
-                      ) : item.status === "estimated" ? (
-                        <CheckCircle2 size={15} />
-                      ) : (
-                        String(index + 1).padStart(2, "0")
-                      )}
-                    </span>
-                    <div>
-                      <b>{item.title}</b>
-                      <small>
-                        {item.identifier}
-                        {item.finalEstimate !== null
-                          ? ` · ${voteLabel(item.finalEstimate, snapshot.estimateCards)}`
-                          : ""}
-                        {item.groomingOutcome && item.groomingOutcome !== "ready"
-                          ? ` · ${groomingOutcomeLabel(item.groomingOutcome)}`
-                          : ""}
-                        {(item.elapsedSeconds > 0 || item.activeStartedAt) && (
-                          <>
-                            {" · "}
-                            <ElapsedTimer
-                              activeStartedAt={item.activeStartedAt}
-                              baseSeconds={item.elapsedSeconds}
-                              compact
-                            />
-                          </>
-                        )}
-                      </small>
-                    </div>
-                    {item.id === snapshot.activeItemId && (
-                      <CircleDot size={15} />
-                    )}
-                  </button>
-                  {canRemove && (
-                    <button
-                      aria-label={`Remove ${item.identifier} from session`}
-                      className="room-ticket-remove"
-                      disabled={busy}
-                      onClick={() =>
-                        setConfirmTarget({ type: "remove-issue", item })
-                      }
-                      title="Remove from session"
-                      type="button"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </aside>
 
-        <section className="room-issue" ref={issuePaneRef}>
-          {activeItem && !browsing && <button className="jump-to-voting" type="button" onClick={() => { voteDock.current?.scrollIntoView({ block: "start" }); voteDock.current?.focus({ preventScroll: true }); }}> {revealed ? "Review votes and estimate" : eligibleVoterCount === 0 ? "Waiting for voters · View controls" : canVote ? "Go to your vote" : "View voting controls"}</button>}
-          {browsing && <div className="browse-notice" role="status">
-            <span>Previewing {viewedItem?.identifier}. The team is on {activeItem?.identifier ?? "the summary"}.</span>
-            <div className="browse-actions">
-              <button type="button" disabled={busy} onClick={() => setBrowsingId(null)}>{activeItem ? "Return to current ticket" : "Return to summary"}</button>
-              {isFacilitator && snapshot.status !== "draft" && <button className="button button-primary" type="button" disabled={busy} onClick={() => void action("activate", { queueItemId: viewedItem?.id })}>Move team here</button>}
+      <div className="room-body">
+        {isFacilitator && snapshot.queue.length > 0 && snapshot.status !== "draft" && (
+          <nav aria-label="Agenda" className="room-rail">
+            <div className="rail-head">
+              <span>Agenda</span>
+              <span className="rail-count">{estimated}/{snapshot.queue.length}</span>
+              {live && !demoMode && (
+                <button aria-label="Add ticket" className="room-button room-button--icon" onClick={openAddIssue} title="Add ticket" type="button">
+                  <CirclePlus size={15} />
+                </button>
+              )}
             </div>
-          </div>}
+            {agendaItems}
+          </nav>
+        )}
+
+        <section className="room-paper" ref={issuePaneRef} aria-label="Ticket">
+          {browsing && (
+            <div className="browse-bar" role="status">
+              <span>Reading {viewedItem?.identifier}. The team is on {activeItem?.identifier ?? "the summary"}.</span>
+              <span className="browse-actions">
+                {isFacilitator && snapshot.status !== "draft" && (
+                  <button className="room-button" type="button" disabled={busy} onClick={() => void action("activate", { queueItemId: viewedItem?.id })}>Move team here</button>
+                )}
+                <button className="room-button room-button--accent" type="button" disabled={busy} onClick={() => setBrowsingId(null)}>
+                  {activeItem ? "Return to current ticket" : "Return to summary"}
+                </button>
+              </span>
+            </div>
+          )}
           {viewedItem ? (
-            <>
-              <div className="issue-scroll">
-                <div className="issue-meta-row">
-                  <span>{viewedItem.identifier}</span>
-                  <i />
-                  <span>{viewedItem.priorityLabel ?? "No priority"}</span>
-                  <i />
-                  <span>{viewedItem.stateName ?? "No status"}</span>
-                  {!demoMode && <div className="issue-source-actions">
-                    <button
-                      aria-label="Refresh ticket preview from Linear"
-                      disabled={refreshingIssue || browsing}
-                      onClick={() => void refreshLinearPreview()}
-                      title="Refresh title, description, project, designs, and metadata from Linear"
-                      type="button"
-                    >
-                      <RefreshCw
-                        className={refreshingIssue ? "spin" : ""}
-                        size={13}
-                      />
-                      {refreshingIssue ? "Refreshing…" : "Refresh"}
-                    </button>
-                    <a href={viewedItem.url} target="_blank" rel="noreferrer">
-                      Open in Linear <ExternalLink size={13} />
-                    </a>
-                  </div>}
-                </div>
-                <h1>{viewedItem.title}</h1>
-                <div className="issue-tags">
-                  {viewedItem.projectName && (
-                    <span className="issue-context">
-                      Project · {viewedItem.projectName}
-                    </span>
-                  )}
-                  {viewedItem.labels.map((label) => (
-                    <span key={label}>{label}</span>
+            <article className="ticket">
+              <div className="ticket-meta">
+                <span className="mono">{viewedItem.identifier}</span>
+                {viewedItem.priorityLabel && <span>{viewedItem.priorityLabel}</span>}
+                {viewedItem.stateName && <span>{viewedItem.stateName}</span>}
+                {viewedItem.projectName && <span>{viewedItem.projectName}</span>}
+                {viewedItem.assigneeName && <span>{viewedItem.assigneeName}</span>}
+                {viewedItem.labels.map((label) => <span className="ticket-label" key={label}>{label}</span>)}
+                {!demoMode && (
+                  <a className="ticket-open" href={viewedItem.url} target="_blank" rel="noreferrer">
+                    Open in Linear <ExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+              <h1 tabIndex={-1}>{viewedItem.title}</h1>
+              {figmaAttachments.length > 0 && (
+                <section className="ticket-figma">
+                  <h3>Figma</h3>
+                  {figmaAttachments.map((attachment) => (
+                    <div className="ticket-figma-item" key={attachment.id}>
+                      <div>
+                        <b>{attachment.title}</b>
+                        <a href={attachment.url} rel="noreferrer" target="_blank">Open in Figma <ExternalLink size={12} /></a>
+                      </div>
+                      <iframe allowFullScreen loading="lazy" src={figmaEmbedUrl(attachment.url)} title={attachment.title} />
+                    </div>
                   ))}
-                  {viewedItem.assigneeName && (
-                    <span className="issue-context">Owner · {viewedItem.assigneeName}</span>
-                  )}
-                </div>
-                {figmaAttachments.length > 0 && (
-                  <section className="figma-designs">
-                    <div className="section-label">Figma</div>
-                    {figmaAttachments.map((attachment) => (
-                      <div className="figma-design" key={attachment.id}>
-                        <div>
-                          <b>{attachment.title}</b>
-                          <a href={attachment.url} rel="noreferrer" target="_blank">
-                            Open in Figma <ExternalLink size={12} />
-                          </a>
-                        </div>
-                        <iframe
-                          allowFullScreen
-                          loading="lazy"
-                          src={figmaEmbedUrl(attachment.url)}
-                          title={attachment.title}
-                        />
-                      </div>
-                    ))}
-                  </section>
-                )}
-                {otherAttachments.length > 0 && (
-                  <section className="issue-attachments">
-                    <div className="section-label">Attachments</div>
-                    {otherAttachments.map((attachment) => (
-                      <a
-                        href={attachment.url}
-                        key={attachment.id}
-                        rel="noreferrer"
-                        target="_blank"
-                      >
-                        {attachment.title} <ExternalLink size={12} />
-                      </a>
-                    ))}
-                  </section>
-                )}
-                <div className="issue-description">
-                  {viewedItem.description ? (
-                    <ReactMarkdown
-                      components={{
-                        a: ({ children, ...props }) => (
-                          <a {...props} rel="noreferrer" target="_blank">
-                            {children}
-                          </a>
-                        ),
-                        img: ({ alt, src }) => {
-                          const proxied = proxiedLinearMediaUrl(
-                            typeof src === "string" ? src : undefined,
-                          );
-                          return proxied ? (
-                            <img
-                              alt={alt ?? ""}
-                              loading="lazy"
-                              src={proxied}
-                            />
-                          ) : null;
-                        },
-                      }}
-                      rehypePlugins={[rehypeSanitize]}
-                      remarkPlugins={[remarkGfm]}
-                    >
-                      {viewedItem.description}
-                    </ReactMarkdown>
-                  ) : (
-                    <p className="empty-description">
-                      No description yet. Open the ticket in Linear to add
-                      context.
-                    </p>
-                  )}
-                </div>
-                {(viewedItem.subIssues?.length ?? 0) > 0 && (
-                  <section className="sub-issues">
-                    <h3>Sub-issues</h3>
-                    {viewedItem.subIssues.map((subIssue) => (
-                      <div key={subIssue.id}>
-                        <span>{subIssue.identifier}</span>
-                        <b>{subIssue.title}</b>
-                        <small>{subIssue.stateName ?? "No status"}</small>
-                      </div>
-                    ))}
-                  </section>
-                )}
-              </div>
-
-              <div className="vote-dock" ref={voteDock} tabIndex={-1} aria-label="Voting controls">
-                <p className="elapsed-help">Elapsed time includes waiting while this ticket is open.</p>
-                <div className="vote-dock-head">
-                  <div>
-                    {revealed ? <Eye size={15} /> : <EyeOff size={15} />}
-                    <b>
-                      {revealed
-                        ? "Votes revealed"
-                        : canVote
-                          ? me?.hasVoted
-                            ? "Vote submitted"
-                            : "Your vote"
-                          : eligibleVoterCount === 0 ? "Waiting for voters" : "Voting in progress"}
-                    </b>
-                  </div>
-                  <span>
-                    {eligibleVoterCount === 0
-                      ? `Round ${snapshot.round?.number ?? "—"} · No voters yet`
-                      : `Round ${snapshot.round?.number ?? "—"} · ${submittedVoteCount}/${eligibleVoterCount} voted`}
-                    {activeItem && (
-                      <ElapsedTimer
-                        activeStartedAt={activeItem.activeStartedAt}
-                        baseSeconds={activeItem.elapsedSeconds}
-                        label="Ticket elapsed"
-                      />
-                    )}
-                  </span>
-                </div>
-                {revealed && <div className="mobile-revealed-votes" aria-label="Revealed votes">{eligibleParticipants.map(person => <span key={person.id}><b>{person.name.split(" ")[0]}</b><strong>{person.vote === null ? "No vote" : voteLabel(person.vote, snapshot.estimateCards)}</strong></span>)}</div>}
-                {isEligibleVoter ? (
-                  <div className="voter-controls">
-                    <div className="vote-cards">
-                      {snapshot.estimateCards.map((card, index) => (
-                        <button
-                          className={
-                            me?.hasVoted && me.vote === card.value
-                              ? "selected"
-                              : ""
-                          }
-                          aria-label={`${card.label} points${index < 9 ? `, shortcut ${index + 1}` : ""}`}
-                          aria-pressed={me?.hasVoted && me.vote === card.value}
-                          disabled={!canVote || voteBusy}
-                          key={card.value}
-                          onClick={() => void vote(card.value)}
-                          type="button"
-                        >
-                          <span>{card.label}</span>
-                          {index < 9 && <kbd aria-hidden="true">{index + 1}</kbd>}
-                        </button>
-                      ))}
-                    </div>
-                    {demoMode && !isFacilitator && !revealed && <button className="text-action" disabled={!me?.hasVoted || browsing} onClick={() => demoAction("reveal", {})} type="button">Show team votes</button>}
-                    {demoMode && !isFacilitator && revealed && (
-                      <div className="demo-next-step">
-                        <p>In a real session, your facilitator saves the agreed estimate. Try that step here with {suggestedFinalEstimate} points.</p>
-                        <button className="button button-primary" disabled={browsing || suggestedFinalEstimate === null} onClick={() => demoAction("finalize", { estimate: suggestedFinalEstimate })} type="button">Simulate save &amp; next</button>
-                      </div>
-                    )}
-                  </div>
-                ) : isFacilitator ? (
-                  eligibleVoterCount === 0 && !revealed ? (
-                    <div className="facilitator-wait no-voters">
-                      <Users size={18} />
-                      <div><b>No voters yet</b><p>You’re facilitating without voting. Invite teammates or join this round.</p></div>
-                      <button disabled={busy} type="button" onClick={() => void action("participant-role", { participantUserId: snapshot.currentUserId, role: "facilitator", votingEnabled: true, addToCurrentRound: true })}>Join voting</button>
-                      <button onClick={copyInvite} type="button">
-                        {copied ? <Check size={14} /> : <Copy size={14} />}
-                        {copied ? "Copied" : "Copy invite"}
-                      </button>
-                    </div>
-                  ) : null
+                </section>
+              )}
+              {otherAttachments.length > 0 && (
+                <section className="ticket-attachments">
+                  <h3>Attachments</h3>
+                  {otherAttachments.map((attachment) => (
+                    <a href={attachment.url} key={attachment.id} rel="noreferrer" target="_blank">{attachment.title} <ExternalLink size={12} /></a>
+                  ))}
+                </section>
+              )}
+              <div className="ticket-body">
+                {viewedItem.description ? (
+                  <ReactMarkdown
+                    components={{
+                      a: ({ children, ...props }) => <a {...props} rel="noreferrer" target="_blank">{children}</a>,
+                      img: ({ alt, src }) => {
+                        const proxied = proxiedLinearMediaUrl(typeof src === "string" ? src : undefined);
+                        return proxied ? <img alt={alt ?? ""} loading="lazy" src={proxied} /> : null;
+                      },
+                    }}
+                    rehypePlugins={[rehypeSanitize]}
+                    remarkPlugins={[remarkGfm]}
+                  >
+                    {viewedItem.description}
+                  </ReactMarkdown>
                 ) : (
-                  <div className="facilitator-wait observer-wait">
-                    <Eye size={18} />
-                    <div>
-                      <b>You’re observing this round.</b>
-                      <span>You’ll be included when the next round starts.</span>
-                    </div>
-                  </div>
+                  <p className="ticket-empty">No description yet. Open the ticket in Linear to add context.</p>
                 )}
               </div>
-            </>
+              {(viewedItem.subIssues?.length ?? 0) > 0 && (
+                <section className="ticket-subissues">
+                  <h3>Sub-issues</h3>
+                  <ul>
+                    {viewedItem.subIssues.map((subIssue) => (
+                      <li key={subIssue.id}>
+                        <span className="mono">{subIssue.identifier}</span>
+                        <span>{subIssue.title}</span>
+                        <small>{subIssue.stateName ?? "No status"}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </article>
           ) : snapshot.status === "draft" ? (
             <WaitingRoom
               isFacilitator={isFacilitator}
@@ -1684,117 +1585,219 @@ function LiveRoomContent({
           )}
         </section>
 
-        <aside className={`room-team ${teamExpanded ? "team-expanded" : ""} ${snapshot.status === "ended" ? "team-ended" : ""}`}>
-          <button className="mobile-team-toggle" type="button" aria-expanded={teamExpanded} aria-controls="room-participants" onClick={() => setTeamExpanded(!teamExpanded)}><Users size={16} /> Team · {snapshot.participants.length}{activeItem ? ` · ${snapshot.participants.filter(p => p.hasVoted).length} voted` : ""}</button>
-          <div className="pane-heading">
-            <span>Team</span>
-            <b>
-              <Users size={13} /> {snapshot.participants.length}
-            </b>
-          </div>
-          <div className="participant-list" id="room-participants">
-            {snapshot.participants.map((person) => (
-              <Participant
-                cards={snapshot.estimateCards}
-                isFacilitator={isFacilitator && snapshot.status !== "ended"}
-                ended={snapshot.status === "ended"}
-                key={person.id}
-                onRole={(role, votingEnabled) =>
-                  void action("participant-role", {
-                    participantUserId: person.id,
-                    role,
-                    votingEnabled,
-                    addToCurrentRound: votingEnabled,
-                  })
-                }
-                online={demoMode || onlineIds.has(person.id)}
-                person={person}
-                revealed={revealed}
-              />
-            ))}
-          </div>
+        {showDock && activeItem && (
+          <section className="room-dock" aria-label="Voting">
+            {isFacilitator && (
+              <div className="dock-team">{teamPanel}</div>
+            )}
 
-          {isFacilitator && activeItem && !browsing && (
-            <div className="facilitator-controls">
-              {revealed ? (
-                <>
-                  <div className="result-label">
-                    <span>Final estimate</span>
-                    {averageResult && <small>Average {formatAverage(averageResult.average)}</small>}
-                  </div>
-                  <div className="final-values">
-                    {snapshot.estimateCards.map((card) => (
-                      <button
-                        aria-pressed={selectedFinalEstimate === card.value}
-                        className={
-                          selectedFinalEstimate === card.value ? "selected" : ""
-                        }
-                        key={card.value}
-                        onClick={() =>
-                          setFinalEstimate({
-                            roundId: snapshot.round!.id,
-                            value: card.value,
-                          })
-                        }
-                        type="button"
-                      >
-                        {card.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="button button-dark reveal-button"
-                    disabled={busy}
-                    onClick={() => void action("reveal")}
-                    type="button"
-                  >
-                    <Eye size={15} />
-                    {eligibleVoterCount === 0
-                      ? "Set estimate without votes"
-                      : "Reveal early"}
-                  </button>
-                </>
-              )}
+            <div className="dock-inner">
               {revealed && (
-                <>
-                  <button
-                    className="button button-primary finalize-button"
-                    disabled={selectedFinalEstimate === null || busy}
-                    onClick={() =>
-                      void action("finalize", {
-                        estimate: selectedFinalEstimate,
-                      })
-                    }
-                    type="button"
-                  >
-                    Save estimate &amp; next <Check size={15} />
-                  </button>
-                  <button
-                    className="text-action"
-                    disabled={busy}
-                    onClick={() => void action("revote")}
-                    type="button"
-                  >
-                    <RotateCcw size={14} /> Start another round
-                  </button>
-                </>
+                <VoteLine
+                  cards={snapshot.estimateCards}
+                  onChoose={isFacilitator && !browsing ? chooseFinal : undefined}
+                  selected={isFacilitator ? selectedFinalEstimate : null}
+                  summary={voteSummary}
+                  votes={eligibleParticipants.map((person) => ({ id: person.id, name: person.name, value: person.vote }))}
+                />
               )}
-              <button
-                className="text-action skip-ticket-action"
-                disabled={busy}
-                onClick={() => void action("skip")}
-                type="button"
-              >
-                <SkipForward size={14} /> Skip
-              </button>
+
+              {eligibleVoterCount === 0 && !revealed ? (
+                isFacilitator ? (
+                  <div className="dock-empty no-voters">
+                    <Users size={18} aria-hidden="true" />
+                    <div>
+                      <b>Waiting for voters</b>
+                      <p>Invite the team, or vote yourself.</p>
+                      <p>Elapsed time includes waiting while this ticket is open.</p>
+                      <span className="dock-timer" title="Time on this ticket">
+                        <span className="room-sr">Ticket elapsed </span>
+                        <ElapsedTimer activeStartedAt={activeItem.activeStartedAt} baseSeconds={activeItem.elapsedSeconds} compact />
+                      </span>
+                    </div>
+                    <button className="room-button" disabled={busy} type="button" onClick={() => void action("participant-role", { participantUserId: snapshot.currentUserId, role: "facilitator", votingEnabled: true, addToCurrentRound: true })}>Join voting</button>
+                    <button className="room-button" onClick={copyInvite} type="button">{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy invite"}</button>
+                  </div>
+                ) : (
+                  <p className="dock-status">Waiting for voters</p>
+                )
+              ) : (
+                <div className="dock-row">
+                  <p className="dock-status" role="status">
+                    {statusLine}
+                    {isFacilitator && (
+                      <span className="dock-timer" title="Time on this ticket">
+                        <span className="room-sr">Ticket elapsed </span>
+                        <ElapsedTimer activeStartedAt={activeItem.activeStartedAt} baseSeconds={activeItem.elapsedSeconds} compact />
+                      </span>
+                    )}
+                  </p>
+                  {isFacilitator && !browsing && (
+                    <div className="dock-actions">
+                      {revealed && <button className="room-button room-button--quiet" disabled={busy} onClick={() => void action("revote")} type="button">Vote again</button>}
+                      <button className="room-button room-button--quiet" disabled={busy} onClick={() => void action("skip")} type="button">Skip</button>
+                      {revealed ? (
+                        <button
+                          className="room-button room-button--primary dock-primary"
+                          disabled={selectedFinalEstimate === null || busy}
+                          onClick={() => void action("finalize", { estimate: selectedFinalEstimate })}
+                          type="button"
+                        >
+                          {demoMode ? `Save ${finalLabel} & next` : `Save ${finalLabel} to Linear`} <kbd aria-hidden="true">N</kbd>
+                        </button>
+                      ) : (
+                        <button
+                          className={`room-button dock-primary${submittedVoteCount === eligibleVoterCount ? " room-button--primary" : ""}`}
+                          disabled={busy || !canReveal}
+                          onClick={() => void action("reveal")}
+                          type="button"
+                        >
+                          Reveal <kbd aria-hidden="true">R</kbd>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isEligibleVoter && !revealed && (
+                <div className="vote-keys" role="group" aria-label="Your estimate">
+                  {snapshot.estimateCards.map((card, index) => (
+                    <button
+                      aria-label={`${card.label} points${index < 9 ? `, shortcut ${index + 1}` : ""}`}
+                      aria-pressed={Boolean(me?.hasVoted && me.vote === card.value)}
+                      className="vote-key"
+                      disabled={!canVote}
+                      key={card.value}
+                      onClick={() => void vote(card.value)}
+                      type="button"
+                    >
+                      <span>{card.label}</span>
+                      {index < 9 && <kbd aria-hidden="true">{index + 1}</kbd>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!isFacilitator && !isEligibleVoter && !revealed && (
+                <p className="dock-empty"><Eye size={16} aria-hidden="true" /> You’re observing this round. You’ll vote from the next round.</p>
+              )}
+              {demoMode && !isFacilitator && !revealed && (
+                <button className="room-link dock-demo" disabled={!me?.hasVoted || browsing} onClick={() => demoAction("reveal", {})} type="button">Show team votes</button>
+              )}
+              {demoMode && !isFacilitator && revealed && (
+                <div className="dock-demo">
+                  <p>In a real session, your facilitator saves the agreed estimate. Try it with {suggestedFinalEstimate} points.</p>
+                  <button className="room-button room-button--primary" disabled={browsing || suggestedFinalEstimate === null} onClick={() => demoAction("finalize", { estimate: suggestedFinalEstimate })} type="button">Simulate save &amp; next</button>
+                </div>
+              )}
             </div>
-          )}
-        </aside>
-      </section>
+          </section>
+        )}
+      </div>
     </main>
+  );
+}
+
+function Avatar({ name, state }: { name: string; state?: "voted" | "waiting" }) {
+  return (
+    <span className={`avatar${state ? ` is-${state}` : ""}`} style={{ "--avatar-hue": avatarHue(name) } as React.CSSProperties} title={name}>
+      {initials(name)}
+    </span>
+  );
+}
+
+function avatarHue(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return hash;
+}
+
+/** Revealed votes on the team's estimate scale: the spread is visible at a glance. */
+function VoteLine({
+  cards,
+  votes,
+  summary,
+  selected,
+  onChoose,
+}: {
+  cards: SessionSnapshot["estimateCards"];
+  votes: { id: string; name: string; value: number | null }[];
+  summary: ReturnType<typeof summarizeVotes>;
+  selected: number | null;
+  onChoose?: (value: number) => void;
+}) {
+  const position = (value: number) => {
+    const index = cards.findIndex((card) => card.value === value);
+    return cards.length < 2 ? 50 : 6 + (Math.max(0, index) / (cards.length - 1)) * 88;
+  };
+  const voted = votes.filter((vote): vote is { id: string; name: string; value: number } => vote.value !== null);
+  const columns = cards
+    .map((card) => ({ card, people: voted.filter((vote) => vote.value === card.value) }))
+    .filter((column) => column.people.length > 0);
+  const tallest = Math.max(1, ...columns.map((column) => column.people.length));
+  const missing = votes.filter((vote) => vote.value === null);
+  const extremes = summary && !summary.unanimous
+    ? voted.filter((vote) => vote.value === summary.min || vote.value === summary.max)
+    : [];
+  const minIndex = summary ? cards.findIndex((card) => card.value === summary.min) : -1;
+  const maxIndex = summary ? cards.findIndex((card) => card.value === summary.max) : -1;
+  const wide = maxIndex - minIndex >= 2;
+  let order = 0;
+  return (
+    <figure className="vote-line" aria-label="Revealed votes">
+      <div className="vote-line-plot" style={{ "--stack": tallest } as React.CSSProperties}>
+        {summary && !summary.unanimous && (
+          <span className="vote-line-band" style={{ left: `${position(summary.min)}%`, width: `${position(summary.max) - position(summary.min)}%` }} />
+        )}
+        {columns.map(({ card, people }) => (
+          <ul className="vote-line-stack" key={card.value} style={{ left: `${position(card.value)}%` }} aria-label={`${card.label}: ${people.map((person) => person.name).join(", ")}`}>
+            {people.map((person) => (
+              <li key={person.id} style={{ "--order": order++ } as React.CSSProperties}>
+                <Avatar name={person.name} />
+              </li>
+            ))}
+          </ul>
+        ))}
+        <div className="vote-line-axis" />
+        {cards.map((card) => {
+          const style = { left: `${position(card.value)}%` };
+          return onChoose ? (
+            <button
+              aria-label={`Choose ${card.label} points`}
+              aria-pressed={selected === card.value}
+              className={`vote-line-tick${summary?.estimate === card.value ? " is-suggested" : ""}`}
+              key={card.value}
+              onClick={() => onChoose(card.value)}
+              style={style}
+              type="button"
+            >
+              {card.label}
+            </button>
+          ) : (
+            <span className={`vote-line-tick${summary?.estimate === card.value ? " is-suggested" : ""}`} key={card.value} style={style}>{card.label}</span>
+          );
+        })}
+      </div>
+      <figcaption className="vote-line-caption">
+        {summary ? (
+          summary.unanimous ? (
+            <><b>Everyone agrees on {voteLabel(summary.min, cards)}</b></>
+          ) : (
+            <>
+              <b>Suggested {voteLabel(summary.estimate, cards)}</b>
+              <span>
+                {wide && extremes.length > 0
+                  ? ` · Hear from ${[...new Set(extremes.map((vote) => vote.name.split(" ")[0]))].slice(0, 3).join(" and ")}`
+                  : " · Middle vote"}
+              </span>
+            </>
+          )
+        ) : (
+          <b>No votes</b>
+        )}
+        {missing.length > 0 && <span className="vote-line-missing"> · {missing.length} didn’t vote</span>}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -1814,38 +1817,25 @@ function WaitingRoom({
   title: string;
 }) {
   return (
-    <div className="waiting-room">
-      <span><PointedMark size={30} /></span>
-      <p className="step-label">Waiting room</p>
+    <div className="room-waiting">
+      <PointedMark size={28} />
       <h1>{title}</h1>
       <p>
-        {participantCount} {participantCount === 1 ? "person is" : "people are"}{" "}
-        here · {ticketCount} {ticketCount === 1 ? "ticket" : "tickets"} queued
+        {participantCount} {participantCount === 1 ? "person is" : "people are"} here · {ticketCount}{" "}
+        {ticketCount === 1 ? "ticket" : "tickets"} queued
       </p>
-      <div className="waiting-participants" aria-label="Joined participants">
-        {participants.map((person) => (
-          <span key={person.id} title={person.name}>
-            {initials(person.name)}
-          </span>
-        ))}
+      <div className="avatars" aria-label="Joined participants">
+        {participants.map((person) => <Avatar key={person.id} name={person.name} />)}
       </div>
       {isFacilitator ? (
-        <>
-          <p>Return to preparation when the team is loaded, then start the first ticket.</p>
-          <Link className="button button-primary" href={prepareHref}>
-            Review agenda and start <SkipForward size={16} />
-          </Link>
-        </>
+        <Link className="room-button room-button--primary" href={prepareHref}>
+          Review agenda and start
+        </Link>
       ) : (
-        <p>Keep this tab open. The first ticket will appear automatically.</p>
+        <p>Keep this tab open. The first ticket appears automatically.</p>
       )}
     </div>
   );
-}
-
-function formatAverage(average: number | undefined) {
-  if (average === undefined) return "—";
-  return Number.isInteger(average) ? `${average}` : average.toFixed(1);
 }
 
 function Participant({
@@ -1853,40 +1843,34 @@ function Participant({
   online,
   revealed,
   cards,
-  isFacilitator,
+  editable,
   onRole,
-  ended = false,
 }: {
   person: SessionParticipant;
   online: boolean;
   revealed: boolean;
   cards: SessionSnapshot["estimateCards"];
-  isFacilitator: boolean;
+  editable: boolean;
   onRole: (role: ParticipantRole, votingEnabled: boolean) => void;
-  ended?: boolean;
 }) {
+  const roleLabel = person.role === "facilitator" && person.votingEnabled ? "Facilitator · votes" : person.role === "facilitator" ? "Facilitator" : person.role === "observer" ? "Observer" : "Voter";
   return (
-    <div className={`participant ${online ? "online" : ""}`}>
-      <span className="participant-avatar">{initials(person.name)}</span>
-      <div>
-        <b>{person.name}</b>
-        {isFacilitator ? (
+    <li className={`team-member${online ? " is-online" : ""}`}>
+      <Avatar name={person.name} />
+      <span className="team-member-text">
+        <span className="team-member-name">{person.name}</span>
+        {editable ? (
           <select
             aria-label={`Role for ${person.name}`}
             onChange={(event) => {
               const value = event.target.value;
-              if (value === "facilitator-voter") {
-                onRole("facilitator", true);
-              } else {
+              if (value === "facilitator-voter") onRole("facilitator", true);
+              else {
                 const role = value as ParticipantRole;
                 onRole(role, role === "voter");
               }
             }}
-            value={
-              person.role === "facilitator" && person.votingEnabled
-                ? "facilitator-voter"
-                : person.role
-            }
+            value={person.role === "facilitator" && person.votingEnabled ? "facilitator-voter" : person.role}
           >
             <option value="facilitator">Facilitator</option>
             <option value="facilitator-voter">Facilitator + voter</option>
@@ -1894,25 +1878,16 @@ function Participant({
             <option value="observer">Observer</option>
           </select>
         ) : (
-          <small>
-            {person.role === "facilitator" && person.votingEnabled
-              ? "facilitator · voting"
-              : person.role}
-          </small>
+          <small>{roleLabel}</small>
         )}
-      </div>
-      {!ended && <span role="img" aria-label={revealed && person.vote !== null ? `${person.name}: ${voteLabel(person.vote, cards)} points` : person.hasVoted ? `${person.name}: voted` : !person.votingEnabled ? `${person.name}: not voting` : `${person.name}: waiting for vote`} className={`vote-status ${person.hasVoted ? "done" : ""} ${revealed ? "revealed" : ""}`}>
-        {revealed && person.vote !== null ? (
-          voteLabel(person.vote, cards)
-        ) : person.hasVoted ? (
-          <Check size={14} />
-        ) : !person.votingEnabled ? (
-          <Eye size={13} />
-        ) : (
-          "…"
-        )}
-      </span>}
-      {!ended && <i className="presence-dot" />}
-    </div>
+      </span>
+      <span
+        role="img"
+        aria-label={revealed && person.vote !== null ? `${person.name}: ${voteLabel(person.vote, cards)} points` : person.hasVoted ? `${person.name}: voted` : !person.votingEnabled ? `${person.name}: not voting` : `${person.name}: waiting for vote`}
+        className={`vote-chip${person.hasVoted ? " is-voted" : ""}${revealed ? " is-revealed" : ""}${!person.votingEnabled ? " is-off" : ""}`}
+      >
+        {revealed && person.vote !== null ? voteLabel(person.vote, cards) : person.hasVoted ? <Check size={13} /> : !person.votingEnabled ? <Eye size={13} /> : null}
+      </span>
+    </li>
   );
 }

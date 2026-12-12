@@ -60,8 +60,8 @@ test('analytics choice never covers room controls and preferences stay with priv
   await expect(controls).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Retry failed webhook deliveries', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  await page.getByRole('button', { name: 'Reveal early', exact: true }).click();
-  await expect(page.locator('.final-values')).toBeVisible();
+  await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+  await expect(page.locator('.vote-line')).toBeVisible();
   await page.goto('/privacy');
   await expect(page.locator('article .analytics-preferences')).toBeVisible();
   await expect(controls).toHaveCount(1);

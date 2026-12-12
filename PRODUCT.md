@@ -8,7 +8,9 @@ and agrees an estimate that the facilitator saves to Linear.
 
 - Linear is the source of truth for requirements, cycles, and estimate scales.
 - Tickets arrive ready to estimate; splitting and clarifying work happen beforehand.
-- Private votes protect independent judgment. An average is a suggestion, not consensus.
+- Private votes protect independent judgment. The suggested estimate is the median vote
+  (the higher middle on an even split, snapped up to the next card): a starting point,
+  not consensus. A wide spread names the people at each end so they speak first.
 - The facilitator keeps the session moving; participants control their own reading.
 - Defaults remove repetitive setup. Essential workflows work on phones and keyboards.
 - Explicit save feedback, recoverable errors, and clear remaining work earn trust.
@@ -28,9 +30,12 @@ and agrees an estimate that the facilitator saves to Linear.
    Reordering/removal affects Pointed only. Reloading explicitly replaces this preview.
 5. Read independently and vote privately. Participants can browse other agenda
    tickets and return to the current one; previewing disables voting on the wrong issue.
-6. Reveal automatically when everyone has voted, or let the facilitator reveal.
-   Facilitators can optionally vote. Discuss the individual votes and spread, choose
-   the final estimate, and save to Linear before advancing.
+6. Reveal automatically when everyone has voted, or let the facilitator reveal once
+   at least one vote is in. Votes can change freely until reveal. Facilitators can
+   optionally vote. The reveal plots every voter on a number line of the team's scale;
+   discuss the spread, choose the final estimate on that line, and save to Linear
+   before advancing. A second round is labelled so everyone knows it is a re-vote.
+   Only the facilitator sees a per-ticket timer; the summary reports total time.
 7. Finish with estimated, skipped, and remaining counts. Resume unfinished work or
    revisit a skipped ticket directly from the summary.
 

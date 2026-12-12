@@ -3,10 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   canFacilitate,
   canVote,
-  averageVote,
   nextPendingItemId,
   publicVoteValue,
-  roundedUpAverageVote,
+  summarizeVotes,
   shouldAddNewVoterToRound,
   shouldAutoReveal,
   voteValueForViewer,
@@ -45,21 +44,21 @@ describe("round behavior", () => {
     expect(canFacilitate("voter")).toBe(false);
   });
 
-  it("averages votes and rounds up to the next available estimate card", () => {
-    expect(averageVote([1, 2, 2, 3])).toBe(2);
-    expect(roundedUpAverageVote([1, 2, 3], [0, 1, 2, 3, 5, 8])).toEqual({
-      average: 2,
-      estimate: 2,
-    });
-    expect(roundedUpAverageVote([2, 3, 3], [0, 1, 2, 3, 5, 8])).toEqual({
-      average: 8 / 3,
-      estimate: 3,
-    });
-    expect(roundedUpAverageVote([8, 13], [0, 1, 2, 3, 5, 8, 13])).toEqual({
-      average: 10.5,
-      estimate: 13,
-    });
-    expect(roundedUpAverageVote([], [0, 1, 2])).toBeNull();
+  it("suggests the median vote, preferring the higher middle on ties", () => {
+    const fibonacci = [0, 1, 2, 3, 5, 8, 13];
+    expect(summarizeVotes([3, 3, 3, 5], fibonacci)).toMatchObject({ estimate: 3, min: 3, max: 5, unanimous: false });
+    expect(summarizeVotes([3, 3, 4, 4], [1, 2, 3, 4, 5])).toMatchObject({ median: 4, estimate: 4 });
+    expect(summarizeVotes([1, 2, 3], fibonacci)).toMatchObject({ estimate: 2 });
+    expect(summarizeVotes([8, 1, 13], fibonacci)).toMatchObject({ estimate: 8, min: 1, max: 13 });
+    expect(summarizeVotes([2, 2], fibonacci)).toMatchObject({ estimate: 2, unanimous: true });
+    expect(summarizeVotes([0, 0, 1], fibonacci)).toMatchObject({ estimate: 0 });
+  });
+
+  it("snaps a median between cards up to the next card", () => {
+    expect(summarizeVotes([4], [1, 2, 3, 5, 8])?.estimate).toBe(5);
+    expect(summarizeVotes([21], [1, 2, 3, 5, 8])?.estimate).toBe(8);
+    expect(summarizeVotes([], [0, 1, 2])).toBeNull();
+    expect(summarizeVotes([1], [])).toBeNull();
   });
 
   it("advances by queue position and ignores skipped work", () => {
