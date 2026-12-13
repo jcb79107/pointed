@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Pointed — Pointing poker for Linear";
+export const alt = "Pointed: pointing poker for Linear";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

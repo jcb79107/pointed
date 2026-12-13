@@ -52,8 +52,8 @@ export function TeamDefaultFields({
             onChange({ ...value, facilitatorVotes: e.target.value === "yes" })
           }
         >
-          <option value="no">Off — facilitate only</option>
-          <option value="yes">On — vote with the team</option>
+          <option value="no">Off: facilitate only</option>
+          <option value="yes">On: vote with the team</option>
         </select>
       </label>
   </>;

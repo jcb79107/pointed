@@ -141,9 +141,11 @@ export function DashboardClient({
         {!creating && (
           <section className="dash-next" aria-labelledby="dash-next-title">
             <div className="dash-next-text">
-              <span className="dash-eyebrow">
-                {open?.status === "live" ? "Live now" : open ? "Draft in progress" : preferred ? "Next up" : "Get started"}
-              </span>
+              {(open || preferred) && (
+                <span className="dash-eyebrow">
+                  {open?.status === "live" ? "Live now" : open ? "Draft in progress" : "Next up"}
+                </span>
+              )}
               <h2 id="dash-next-title">{open ? open.title : preferred ? preferred.name : "Point your next cycle"}</h2>
               <p>
                 {open

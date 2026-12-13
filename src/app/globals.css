@@ -23,6 +23,15 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+select:not(:disabled),
+summary {
+  cursor: pointer;
+}
+
+select:disabled {
+  cursor: not-allowed;
+}
+
 a {
   color: inherit;
   text-decoration: none;
@@ -379,56 +388,6 @@ code {
 
 /* Live room */
 
-.room-title {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.room-title .brand-mark {
-  width: 34px;
-  height: 34px;
-}
-
-.room-title > a {
-  flex-shrink: 0;
-  display: grid;
-  width: 29px;
-  height: 29px;
-  place-items: center;
-  border-radius: 8px;
-  color: #778492;
-}
-
-.room-title > a:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: white;
-}
-
-.room-title > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-  margin-left: 3px;
-}
-
-.room-title b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.room-title span {
-  white-space: nowrap;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #81909e;
-  font-weight: 700;
-  text-transform: capitalize;
-}
-
 .modal-backdrop {
   position: fixed;
   z-index: 100;
@@ -577,192 +536,6 @@ code {
   font-weight: 800;
 }
 
-.issue-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.issue-tags span {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  padding: 5px 9px;
-  font-weight: 700;
-}
-
-.issue-description {
-  max-width: 800px;
-}
-
-.issue-description h1,
-.issue-description h2,
-.issue-description h3 {
-  margin: 25px 0 10px;
-  letter-spacing: -0.02em;
-}
-
-.issue-description p {
-  margin: 10px 0;
-}
-
-.issue-description ul,
-.issue-description ol {
-  margin: 10px 0;
-  padding-left: 20px;
-}
-
-.issue-description ul {
-  list-style-type: disc;
-}
-
-.issue-description ol {
-  list-style-type: decimal;
-}
-
-.issue-description ul ul {
-  list-style-type: circle;
-}
-
-.issue-description ul ul ul {
-  list-style-type: square;
-}
-
-.issue-description ol ol {
-  list-style-type: lower-alpha;
-}
-
-.issue-description li {
-  margin: 6px 0;
-  padding-left: 3px;
-}
-
-.issue-description li::marker {
-  color: #718096;
-  font-weight: 700;
-}
-
-.issue-description h4,
-.issue-description h5,
-.issue-description h6 {
-  margin: 20px 0 8px;
-  color: inherit;
-  font-size: 1em;
-}
-
-.issue-description strong {
-  color: inherit;
-  font-weight: 750;
-}
-
-.issue-description blockquote {
-  margin: 14px 0;
-  border-left: 3px solid #94a3b8;
-  padding: 2px 0 2px 14px;
-  color: inherit;
-}
-
-.issue-description pre {
-  overflow-x: auto;
-  margin: 14px 0;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 13px 14px;
-  background: #f1f5f9;
-  line-height: 1.55;
-}
-
-.issue-description pre code {
-  padding: 0;
-  background: transparent;
-}
-
-.issue-description table {
-  width: 100%;
-  margin: 14px 0;
-  border-collapse: collapse;
-  font-size: 0.92em;
-}
-
-.issue-description th,
-.issue-description td {
-  border: 1px solid var(--line);
-  padding: 7px 9px;
-  text-align: left;
-  vertical-align: top;
-}
-
-.issue-description th {
-  color: inherit;
-  font-weight: 750;
-}
-
-.issue-description hr {
-  height: 1px;
-  border: 0;
-  margin: 22px 0;
-  background: var(--line);
-}
-
-.issue-description img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 7px;
-}
-
-.issue-description input[type="checkbox"] {
-  margin: 0 7px 0 0;
-}
-
-.issue-description a {
-  color: #91aaff;
-  text-decoration: underline;
-}
-
-.participant-list {
-  flex: 1;
-  overflow: auto;
-  padding: 8px;
-}
-
-.participant {
-  position: relative;
-  display: grid;
-  align-items: center;
-  gap: 8px;
-  border-radius: 9px;
-  padding: 5px 7px;
-}
-
-.participant > div {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.participant b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.participant small {
-  color: #596774;
-  font-size: 7px;
-  font-weight: 700;
-  text-transform: capitalize;
-}
-
-.participant select {
-  width: 80px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #596774;
-  font-size: 7px;
-  font-weight: 700;
-  text-transform: capitalize;
-}
-
 .join-card {
   display: grid;
   width: min(430px, 100%);
@@ -855,95 +628,7 @@ body {
   text-transform: uppercase;
 }
 
-.room-title .brand-mark {
-  background: #374151;
-}
-
-.room-title b {
-  color: #202124;
-}
-
-.room-title span,
-.room-title > a {
-  color: #6b7280;
-}
-
-.issue-tags span {
-  color: #6b7280;
-}
-
-.issue-tags span {
-  border-color: var(--line);
-  background: #f8fafc;
-}
-
-.issue-description {
-  margin-top: 24px;
-  color: #374151;
-}
-
-.issue-description h1,
-.issue-description h2,
-.issue-description h3 {
-  color: #202124;
-}
-
-.issue-description code {
-  background: #f1f5f9;
-  color: #374151;
-}
-
-.participant:hover {
-  background: #f8fafc;
-}
-
-.participant b {
-  color: #374151;
-}
-
-.participant small,
-.participant select {
-  color: #6b7280;
-}
-
 /* Readability, system theme, and responsive live-session layouts */
-
-.room-title b {
-  font-size: 14px;
-}
-
-.room-title span {
-  font-size: 11px;
-}
-
-.issue-tags span {
-  font-size: 10px;
-}
-
-.issue-description {
-  font-size: 15px;
-  line-height: 1.65;
-}
-
-.issue-description h1,
-.issue-description h2,
-.issue-description h3 {
-  font-size: 17px;
-}
-
-.participant {
-  grid-template-columns: 38px 1fr 34px;
-  min-height: 56px;
-}
-
-.participant b {
-  font-size: 12px;
-}
-
-.participant small,
-.participant select {
-  font-size: 10px;
-}
 
 :root[data-theme="dark"],
 :root[data-theme="dark"] body,
@@ -972,8 +657,7 @@ body {
   color: var(--ink);
 }
 
-:root[data-theme="dark"] .brand-mark,
-:root[data-theme="dark"] .room-title .brand-mark {
+:root[data-theme="dark"] .brand-mark {
   background: #3b4654;
 }
 
@@ -981,46 +665,6 @@ body {
 :root[data-theme="dark"] .auth-card small,
 :root[data-theme="dark"] .setup-card p {
   color: var(--muted);
-}
-
-:root[data-theme="dark"] .room-title b,
-:root[data-theme="dark"] .issue-description h1,
-:root[data-theme="dark"] .issue-description h2,
-:root[data-theme="dark"] .issue-description h3,
-:root[data-theme="dark"] .participant b {
-  color: var(--ink);
-}
-
-:root[data-theme="dark"] .room-title span,
-:root[data-theme="dark"] .room-title > a,
-:root[data-theme="dark"] .issue-tags span,
-:root[data-theme="dark"] .issue-description,
-:root[data-theme="dark"] .participant small,
-:root[data-theme="dark"] .participant select {
-  color: var(--muted);
-}
-
-:root[data-theme="dark"] .participant:hover {
-  background: #1c222a;
-}
-
-:root[data-theme="dark"] .issue-tags span {
-  border-color: var(--line);
-  background: #13181e;
-}
-
-:root[data-theme="dark"] .issue-description code {
-  background: #222932;
-  color: #cbd5e1;
-}
-
-:root[data-theme="dark"] .issue-description pre {
-  border-color: var(--line);
-  background: #11161c;
-}
-
-:root[data-theme="dark"] .issue-description li::marker {
-  color: #7f8b99;
 }
 
 /* Grooming essentials */
@@ -1214,54 +858,9 @@ body {
 
 /* Simple session sources: cycle, backlog, or search */
 
-@media (max-width: 900px) {
-
-  .participant-list {
-    padding: 6px;
-  }
-
-  .participant {
-    grid-template-columns: 32px 1fr 30px;
-    gap: 6px;
-  }
-}
-
 @media (max-width: 700px) {
   /* Let the document scroll on phones. A fixed viewport makes revealed
      votes and facilitator controls consume the entire ticket pane. */
-
-  .room-title {
-    min-width: 0;
-    gap: 6px;
-  }
-
-  .room-title .brand-mark {
-    width: 30px;
-    height: 30px;
-  }
-
-  .room-title > a {
-    width: 28px;
-    height: 28px;
-  }
-
-  .room-title > div {
-    min-width: 0;
-  }
-
-  .room-title b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .room-title span {
-    font-size: 9px;
-  }
-
-  .issue-description {
-    margin-top: 20px;
-    font-size: 14px;
-  }
 }
 
 /* Focused agenda-builder UX */
@@ -1469,9 +1068,7 @@ h3,
 }
 
 .brand-mark,
-:root[data-theme="dark"] .brand-mark,
-:root[data-theme="dark"] .room-title .brand-mark,
-.room-title .brand-mark {
+:root[data-theme="dark"] .brand-mark {
   display: block;
   flex: none;
   width: 28px;
@@ -1681,7 +1278,6 @@ h3,
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue-focus) 28%, transparent);
 }
 
-.issue-tags span,
 .summary-list em {
   border: 1px solid var(--hairline);
   background: var(--surface-2);
@@ -1700,45 +1296,6 @@ h3,
   display: block;
   width: 100%;
   margin-top: 8px;
-}
-
-.room-title b,
-.issue-description h1,
-.issue-description h2,
-.issue-description h3,
-.participant b,
-:root[data-theme="dark"] .room-title b,
-:root[data-theme="dark"] .issue-description h1,
-:root[data-theme="dark"] .issue-description h2,
-:root[data-theme="dark"] .issue-description h3,
-:root[data-theme="dark"] .participant b {
-  color: var(--ink);
-}
-
-.room-title span,
-.room-title > a,
-.issue-tags span,
-.issue-description,
-.participant small,
-.participant select,
-:root[data-theme="dark"] .room-title span,
-:root[data-theme="dark"] .room-title > a,
-:root[data-theme="dark"] .issue-tags span,
-:root[data-theme="dark"] .issue-description,
-:root[data-theme="dark"] .participant small,
-:root[data-theme="dark"] .participant select {
-  color: var(--ink-subtle);
-}
-
-.participant:hover,
-:root[data-theme="dark"] .participant:hover {
-  background: var(--surface-2);
-}
-
-.issue-description code,
-:root[data-theme="dark"] .issue-description code {
-  background: var(--surface-2);
-  color: var(--muted);
 }
 @media (max-width: 700px) {
   .landing-nav {
@@ -2428,7 +1985,7 @@ h3,
 .landing-shell .focused-live-status { color: #b6bbc5; }
 
 /* Quiet metadata keeps the ticket and the team's decision first. */
-.step-label, .issue-tags span, .landing-kicker, .landing-process-label, .focused-demo-bar, .focused-issue-meta, .focused-round-heading span, .focused-round-heading small, .focused-result-math small {
+.step-label, .landing-kicker, .landing-process-label, .focused-demo-bar, .focused-issue-meta, .focused-round-heading span, .focused-round-heading small, .focused-result-math small {
   font-size: 12px;
   font-weight: 500;
   letter-spacing: normal;
@@ -2475,9 +2032,6 @@ h3,
 .slack-invite-control { position: relative; }
 .slack-invite-control > [role="status"], .slack-invite-control > [role="alert"] { position: absolute; right: 0; top: 100%; z-index: 30; width: min(280px, calc(100vw - 32px)); padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 @media (max-width: 700px) {
-  .room-title > div { flex: 1; }
-  .room-title b { white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
-  .room-title > a { flex-shrink: 0; min-height: 44px; }
   .slack-invite-control > [role="status"], .slack-invite-control > [role="alert"] { left: 0; right: auto; }
 }
 

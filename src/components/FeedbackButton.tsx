@@ -74,7 +74,7 @@ export function FeedbackButton({ compact = false }: { compact?: boolean }) {
       setScreenshot(undefined);
       setSent(true);
     } catch {
-      setError("Couldn’t send your feedback. Your message is still here—please try again or use Help.");
+      setError("Couldn’t send your feedback. Your message is still here. Try again or use Help.");
     } finally { setBusy(false); setRecording(false); setIncludeReplay(false); }
   }
 
@@ -83,7 +83,7 @@ export function FeedbackButton({ compact = false }: { compact?: boolean }) {
       <MessageSquare size={16} aria-hidden="true" />{!compact && "Send feedback"}
     </button>
     {recording && <span className="feedback-recording" role="status">Recording locally <button type="button" onClick={() => void cancel()}>Discard recording</button></span>}
-    {sent && <span className="feedback-fallback" role="status">Thanks — your feedback was sent.</span>}
+    {sent && <span className="feedback-fallback" role="status">Thanks, your feedback was sent.</span>}
     <dialog onClose={() => trigger.current?.focus()} ref={dialog} className="feedback-dialog" aria-labelledby={titleId} aria-describedby={noticeId} onCancel={(event) => { event.preventDefault(); if (!busy) void cancel(); }} data-sentry-block>
       <form noValidate ref={form} onSubmit={submit}>
         <h2 id={titleId}>Send feedback</h2>
