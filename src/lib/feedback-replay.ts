@@ -5,7 +5,8 @@ export function installFeedbackReplay() {
   if (!Sentry.getReplay()) {
     Sentry.addIntegration(Sentry.replayIntegration({
       maskAllText: true,
-      block: ["form", "input", "textarea", "select", "[contenteditable]", "[data-sensitive]", "[data-sentry-block]", ".issue-description", ".issue-tags", ".room-title", ".participant-list"],
+      // Session title, ticket text and people carry data-sensitive in the room markup.
+      block: ["form", "input", "textarea", "select", "[contenteditable]", "[data-sensitive]", "[data-sentry-block]"],
       maskAllInputs: true,
       blockAllMedia: true,
       stickySession: false,

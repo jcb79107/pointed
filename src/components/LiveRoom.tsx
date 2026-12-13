@@ -1132,7 +1132,7 @@ function LiveRoomContent({
           </button>
         )}
       </div>
-      <ul className="team-list">
+      <ul className="team-list" data-sensitive>
         {snapshot.participants.map((person) => (
           <Participant
             cards={snapshot.estimateCards}
@@ -1206,7 +1206,7 @@ function LiveRoomContent({
     <main className={`room room--${voterRole}${showDock ? " has-dock" : ""}`} data-phase={revealed ? "revealed" : "voting"}>
       <header className="room-bar">
         <Brand compact href={demoMode ? "/" : "/sessions"} />
-        <span className="room-name" title={snapshot.title}>{snapshot.title}</span>
+        <span className="room-name" data-sensitive title={snapshot.title}>{snapshot.title}</span>
         {snapshot.queue.length > 0 && snapshot.status !== "draft" && (
           <div className="room-popover-anchor room-agenda-trigger">
             <button
@@ -1284,7 +1284,7 @@ function LiveRoomContent({
               <Ellipsis size={17} />
             </button>
             <div className="room-popover room-popover--menu" hidden={openMenu !== "more"} role="region" aria-label="Session menu">
-              <p className="menu-title">{snapshot.title}</p>
+              <p className="menu-title" data-sensitive>{snapshot.title}</p>
               {snapshot.status !== "ended" && (
                 <button className="menu-item" onClick={() => { void copyInvite(); setOpenMenu(null); }} type="button">
                   <Link2 size={15} /> {copied ? "Copied" : "Copy invite link"} <kbd>C</kbd>
@@ -1491,7 +1491,7 @@ function LiveRoomContent({
           )}
           {viewedItem ? (
             <article className="ticket">
-              <div className="ticket-meta">
+              <div className="ticket-meta" data-sensitive>
                 <span className="mono">{viewedItem.identifier}</span>
                 {viewedItem.priorityLabel && <span>{viewedItem.priorityLabel}</span>}
                 {viewedItem.stateName && <span>{viewedItem.stateName}</span>}
@@ -1527,7 +1527,7 @@ function LiveRoomContent({
                   ))}
                 </section>
               )}
-              <div className="ticket-body">
+              <div className="ticket-body" data-sensitive>
                 {viewedItem.description ? (
                   <ReactMarkdown
                     components={{

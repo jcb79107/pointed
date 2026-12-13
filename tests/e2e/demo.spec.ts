@@ -307,3 +307,22 @@ test('participant can finish the simulated queue and start a real session', asyn
   await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByRole('link', { name: 'Continue with Linear' })).toBeVisible();
 });
+
+test('session title, ticket text and people are blocked from feedback recordings', async ({ page }) => {
+  await page.goto('/demo');
+  await expect(page.getByRole('heading', { name: 'Retry failed webhook deliveries', exact: true })).toBeVisible();
+  if (!(await page.locator('.team-member').first().isVisible())) await page.locator('.room-presence').click();
+  await expect(page.locator('.team-member').first()).toBeVisible();
+  // Mirrors the block list in src/lib/feedback-replay.ts; a class rename must not drop coverage.
+  const blocked = await page.evaluate(() => {
+    const selector = '[data-sensitive], [data-sentry-block]';
+    const covered = (element: Element | null) => Boolean(element?.closest(selector));
+    return {
+      sessionTitle: covered(document.querySelector('.room-name')),
+      ticketMeta: covered(document.querySelector('.ticket-meta')),
+      ticketBody: covered(document.querySelector('.ticket-body')),
+      team: document.querySelectorAll('.team-member').length > 0 && [...document.querySelectorAll('.team-member')].every(covered),
+    };
+  });
+  expect(blocked).toEqual({ sessionTitle: true, ticketMeta: true, ticketBody: true, team: true });
+});

@@ -6,7 +6,7 @@ it("keeps forms, sensitive content, media and network payloads blocked when load
   installFeedbackReplay();
   expect(sdk.replayIntegration).toHaveBeenCalledWith(expect.objectContaining({
     maskAllText: true, maskAllInputs: true, blockAllMedia: true,
-    block: expect.arrayContaining(["form", "input", "textarea", "select", "[contenteditable]", "[data-sensitive]", "[data-sentry-block]", ".issue-description"]),
+    block: expect.arrayContaining(["form", "input", "textarea", "select", "[contenteditable]", "[data-sensitive]", "[data-sentry-block]"]),
     networkCaptureBodies: false, networkDetailAllowUrls: [], stickySession: false,
   }));
   const options = sdk.replayIntegration.mock.calls[0][0] as unknown as { beforeErrorSampling: () => boolean; beforeAddRecordingEvent: () => null };
