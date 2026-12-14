@@ -23,6 +23,7 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+a[href],
 select:not(:disabled),
 summary {
   cursor: pointer;
