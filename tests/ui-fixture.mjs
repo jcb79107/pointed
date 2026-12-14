@@ -7,11 +7,15 @@ import {
   copyFile,
   mkdtemp,
 } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 const root = process.cwd();
 const dir = await mkdtemp(path.join(tmpdir(), "pointed-ui-"));
+// Each run copies about 126 MB of build output here; remove it when the fixture stops.
+// node_modules, public and src/* are symlinks, so this removes the links, not their targets.
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 await mkdir(path.join(dir, "src/app"), { recursive: true });
 await symlink(path.join(root, "node_modules"), path.join(dir, "node_modules"));
 await symlink(path.join(root, "public"), path.join(dir, "public"));

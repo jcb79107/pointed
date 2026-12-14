@@ -29,6 +29,8 @@ export default defineConfig({
       command: "node tests/ui-fixture.mjs",
       url: "http://127.0.0.1:3005",
       reuseExistingServer: false,
+      // SIGTERM (not the default SIGKILL) lets the fixture delete its temp copy on exit.
+      gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
       timeout: 120_000,
     },
     ...(process.env.UI_TEST_BASE_URL
