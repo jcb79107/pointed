@@ -1,4 +1,5 @@
 import "server-only";
+import { linearIssueFields } from "@/lib/queue";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { participants, pokerSessions, queueItems } from "@/db/schema";
@@ -79,17 +80,9 @@ export async function loadSessionAgenda(
           sessionId,
           linearIssueId: issue.id,
           identifier: issue.identifier,
-          title: issue.title,
-          description: issue.description,
+          ...linearIssueFields(issue),
           url: issue.url,
-          priorityLabel: issue.priorityLabel,
-          priority: issue.priority,
-          linearSortOrder: issue.sortOrder,
-          stateName: issue.stateName,
           position,
-          currentEstimate: issue.estimate,
-          linearCreatedAt: new Date(issue.createdAt),
-          linearUpdatedAt: new Date(issue.updatedAt),
         })),
       );
     await tx

@@ -70,7 +70,7 @@ test('zero voters has truthful status and joins through the existing role comman
   await page.screenshot({ path: testInfo.outputPath('waiting-controls.png') });
   await page.getByRole('button', { name: 'Join voting', exact: true }).click();
   await expect(page.getByRole('button', { name: '1 points, shortcut 1', exact: true })).toBeEnabled();
-  expect(commands).toEqual([{ action: 'participant-role', participantUserId: snapshot.currentUserId, role: 'facilitator', votingEnabled: true, addToCurrentRound: true }]);
+  expect(commands).toEqual([{ action: 'participant-role', expectedRoundId: snapshot.round!.id, participantUserId: snapshot.currentUserId, role: 'facilitator', votingEnabled: true, addToCurrentRound: true }]);
 });
 
 test('empty preparation names the session and explains start requirements', async ({ page }) => {
