@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pointed — live room directions</title>
+<meta name="claude:search" content="An interactive prototype comparing three layouts for a pointing poker voting room. You pick an estimate card, watch simulated teammates vote, reveal the votes and save the agreed estimate. Switch between Focus, Number line and Three-pane directions, voter or facilitator roles, and light or dark appearance.">
+<style>
+:root{
+  --canvas:#f7f7f8; --s1:#fff; --s2:#f2f2f4; --s3:#e9e9ec; --line:#e4e4e8; --line-2:#cfcfd5;
+  --ink:#1b1c1f; --ink-2:#55585f; --ink-3:#7c7f87; --accent:#5e6ad2; --accent-ink:#fff; --accent-soft:#eceefb;
+  --ok:#23824a; --warn:#a15c00;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.23,1,.32,1); --ease-in-out:cubic-bezier(.77,0,.175,1);
+  color-scheme:light;
+}
+:root.dark,:root[data-theme=dark]{
+  --canvas:#08090a; --s1:#101113; --s2:#16171a; --s3:#1d1e22; --line:#24262b; --line-2:#363840;
+  --ink:#f3f4f6; --ink-2:#b4b8c1; --ink-3:#8a8f98; --accent:#6c78e0; --accent-ink:#fff; --accent-soft:#1c1f3a;
+  --ok:#3fb26a; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.5 "SF Pro Text",Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--canvas);color:var(--ink);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+kbd{font:11px var(--mono);color:var(--ink-3)}
+.id{font:12px var(--mono);color:var(--ink-3);letter-spacing:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* Prototype switcher (not product UI) */
+.proto{position:fixed;z-index:50;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;align-items:center;padding:4px;border-radius:10px;background:#111;color:#ddd;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.proto button{border:0;background:none;color:#aaa;padding:6px 10px;border-radius:7px;white-space:nowrap}
+.proto button[aria-pressed=true]{background:#2c2d33;color:#fff}
+.proto .sep{width:1px;height:18px;background:#333;margin:0 2px}
+.proto.min .lbl{display:none}
+body.has-dock .proto{bottom:auto;top:auto}
+
+/* Shared primitives */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--s1);font-weight:500;white-space:nowrap;transition:background-color .15s,border-color .15s,transform .1s var(--ease)}
+.btn:hover{border-color:var(--line-2)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.quiet{border-color:transparent;background:none;color:var(--ink-2)}
+.btn.quiet:hover{background:var(--s2);color:var(--ink)}
+.btn kbd{color:inherit;opacity:.7}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.icon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+
+/* Ticket body */
+.ticket h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:6px 0 10px;text-wrap:balance}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--ink-3);font-size:13px}
+.meta b{font-weight:500;color:var(--ink-2)}
+.desc{color:var(--ink-2);font-size:15px;line-height:1.65;max-width:68ch}
+.desc h3{color:var(--ink);font-size:14px;font-weight:600;margin:22px 0 6px}
+.desc ul{padding-left:18px;margin:6px 0}
+.desc li{margin:4px 0}
+.desc code{font:13px var(--mono);background:var(--s2);border-radius:4px;padding:1px 4px}
+
+/* Avatars */
+.av{--sz:28px;width:var(--sz);height:var(--sz);border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:600;color:#fff;flex:none;position:relative;transition:box-shadow .2s var(--ease),opacity .2s}
+.av.waiting{opacity:.45}
+.av.voted{box-shadow:0 0 0 2px var(--canvas),0 0 0 3.5px var(--accent)}
+
+/* Vote keys — the heart */
+.keys{display:flex;gap:8px}
+.key{position:relative;flex:1 1 0;min-width:52px;height:64px;border-radius:12px;border:1px solid var(--line);background:var(--s1);display:grid;place-items:center;
+  font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  box-shadow:0 1px 0 var(--line),inset 0 -2px 0 rgba(0,0,0,.03);
+  transition:transform .18s var(--ease),background-color .18s var(--ease),border-color .18s,color .18s,box-shadow .18s var(--ease);
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none}
+.key kbd{position:absolute;top:6px;right:8px;font-size:10px}
+@media (hover:hover){.key:hover{border-color:var(--line-2);transform:translateY(-2px)}}
+.key:active{transform:scale(.95) translateY(0);transition-duration:.08s}
+.key[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);transform:translateY(-6px);box-shadow:0 8px 18px -8px rgba(94,106,210,.65)}
+.key[aria-pressed=true] kbd{color:rgba(255,255,255,.75)}
+.key.suggested:not([aria-pressed=true])::after{content:"";position:absolute;bottom:7px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.key[disabled]{opacity:.4;pointer-events:none;transform:none;box-shadow:none}
+.key.pop{animation:pop .32s var(--ease)}
+@keyframes pop{0%{transform:translateY(-6px) scale(.94)}60%{transform:translateY(-7px) scale(1.03)}100%{transform:translateY(-6px) scale(1)}}
+
+/* Reveal */
+@keyframes flip{from{transform:rotateX(90deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes rise{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+@keyframes drop{0%{transform:translateY(-28px) scale(.6);opacity:0}70%{transform:translateY(2px) scale(1.04);opacity:1}100%{transform:none}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.rise{animation:rise .35s var(--ease) both}
+
+.toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--ink);color:var(--canvas);font-weight:500;font-size:13px;animation:toast 2.4s var(--ease) both;pointer-events:none}
+.toast .icon{color:#5fd38d}
+@keyframes toast{0%{opacity:0;transform:translate(-50%,-8px)}10%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-4px)}}
+
+.status{font-size:13px;color:var(--ink-2);display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-3)}
+.dot.live{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 20%,transparent)}
+.browse-pill{display:inline-flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:999px;background:var(--accent-soft);color:var(--ink);font-size:13px}
+.browse-pill .btn{height:28px;padding:0 10px;border-radius:999px}
+
+/* ============ A · FOCUS ============ */
+.A{min-height:100%;display:flex;flex-direction:column}
+.A-top{position:sticky;top:0;z-index:5;height:56px;display:flex;align-items:center;gap:12px;padding:0 20px;background:color-mix(in srgb,var(--canvas) 92%,transparent);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--line)}
+.mark{width:22px;height:22px;flex:none}
+.A-agenda-btn{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:0;background:none;border-radius:8px;font-weight:500}
+.A-agenda-btn:hover{background:var(--s2)}
+.A-progress{display:flex;gap:3px}
+.A-progress i{width:14px;height:4px;border-radius:2px;background:var(--line)}
+.A-progress i.done{background:var(--ink-3)}
+.A-progress i.cur{background:var(--accent)}
+.A-team{margin-left:auto;display:flex;align-items:center;gap:10px}
+.A-team .stack{display:flex}
+.A-team .stack .av{margin-left:-4px}
+.A-main{flex:1;width:100%;max-width:760px;margin:0 auto;padding:40px 24px 220px}
+.A-dock{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:14px 20px calc(14px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--canvas) 90%,transparent);backdrop-filter:saturate(1.4) blur(14px);border-top:1px solid var(--line)}
+.A-dock-in{max-width:760px;margin:0 auto;display:grid;gap:12px}
+.A-dock-row{display:flex;align-items:center;gap:12px;min-height:36px}
+.A-dock-row .status{flex:1;min-width:0}
+.A-reveal{display:flex;gap:8px;flex-wrap:wrap}
+.A-vote{display:flex;align-items:center;gap:8px;padding:5px 10px 5px 5px;border-radius:999px;background:var(--s1);border:1px solid var(--line);animation:flip .42s var(--ease) both;transform-origin:50% 0}
+.A-vote b{font-size:15px;font-variant-numeric:tabular-nums}
+.A-vote.hi{border-color:var(--accent)}
+.A-vote.none b{color:var(--ink-3);font-weight:400;font-size:13px}
+.A-sum{font-size:13px;color:var(--ink-2)}
+.A-sum b{color:var(--ink)}
+.A-menu{position:relative}
+.A-pop{position:absolute;top:44px;left:0;width:min(380px,calc(100vw - 32px));background:var(--s1);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px -12px rgba(0,0,0,.25);padding:6px;animation:rise .18s var(--ease)}
+.A-pop.right{left:auto;right:0;width:220px}
+.A-row{display:grid;grid-template-columns:20px 64px 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:9px 10px}
+.A-row:hover{background:var(--s2)}
+.A-row.cur{background:var(--accent-soft)}
+.A-row small{color:var(--ink-3);font-variant-numeric:tabular-nums}
+.A-row .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.A-mi{display:flex;width:100%;gap:10px;align-items:center;border:0;background:none;padding:9px 10px;border-radius:8px;text-align:left}
+.A-mi:hover{background:var(--s2)}
+.A-mi kbd{margin-left:auto}
+@media (max-width:640px){
+  .A-top{padding:0 12px;gap:6px}
+  .A-progress,.A-top .name,.A-team .lbl{display:none}
+  .A-main{padding:24px 16px 260px}
+  .ticket h1{font-size:23px}
+  .A-dock{padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+  .keys{gap:6px}
+  .key{height:58px;min-width:0}
+  .key kbd{display:none}
+  .A-dock-row .btn kbd{display:none}
+}
+
+/* ============ B · NUMBER LINE ============ */
+.B{min-height:100%;display:grid;grid-template-columns:minmax(0,1fr) 440px}
+.B-ticket{padding:28px 40px 120px;overflow:auto;height:100vh;border-right:1px solid var(--line)}
+.B-top{display:flex;align-items:center;gap:10px;margin-bottom:28px;color:var(--ink-3);font-size:13px}
+.B-stage{height:100vh;position:sticky;top:0;display:flex;flex-direction:column;background:var(--s1)}
+.B-stage-h{display:flex;align-items:center;gap:10px;padding:18px 24px;border-bottom:1px solid var(--line)}
+.B-stage-h .status{flex:1}
+.B-line-wrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px}
+.B-q{font-size:13px;color:var(--ink-3);text-align:center;margin-bottom:22px}
+.B-line{position:relative;height:150px}
+.B-axis{position:absolute;left:0;right:0;bottom:34px;height:1px;background:var(--line-2)}
+.B-tick{position:absolute;bottom:0;transform:translateX(-50%);display:grid;justify-items:center;gap:8px}
+.B-tick i{width:1px;height:8px;background:var(--line-2);margin-bottom:6px}
+.B-tick button{border:0;background:none;font-size:15px;font-weight:600;color:var(--ink-2);width:36px;height:28px;border-radius:7px;font-variant-numeric:tabular-nums}
+.B-tick button:hover{background:var(--s2)}
+.B-tick button[aria-pressed=true]{background:var(--accent);color:#fff}
+.B-chips{position:absolute;bottom:52px;transform:translateX(-50%);display:flex;flex-direction:column-reverse;align-items:center;gap:4px}
+.B-chips .av{--sz:26px;animation:drop .5s var(--ease) both}
+.B-pending{position:absolute;left:0;right:0;bottom:56px;display:flex;justify-content:center;gap:10px}
+.B-pending .av{--sz:34px}
+.B-pending .av.voted::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:1.5px solid var(--accent);opacity:.3}
+.B-band{position:absolute;bottom:30px;height:9px;border-radius:5px;background:color-mix(in srgb,var(--accent) 22%,transparent);transform-origin:left;animation:grow .5s .35s var(--ease) both}
+.B-verdict{text-align:center;margin-top:18px;min-height:44px;font-size:13px;color:var(--ink-2)}
+.B-verdict strong{display:block;font-size:20px;color:var(--ink);letter-spacing:-.01em}
+.B-foot{padding:16px 24px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:grid;gap:12px}
+.B-foot .row{display:flex;gap:8px;align-items:center}
+.B-foot .row .btn.primary{flex:1;height:44px}
+@media (max-width:900px){
+  .B{grid-template-columns:1fr}
+  .B-ticket{height:auto;padding:20px 16px 24px;border-right:0}
+  .B-stage{height:auto;position:static;border-top:1px solid var(--line)}
+  .B-line-wrap{padding:18px 12px}
+  .B .keys .key kbd{display:none}
+}
+
+/* ============ C · REFINED THREE-PANE ============ */
+.C{height:100vh;display:grid;grid-template-columns:260px minmax(0,1fr) 300px;grid-template-rows:48px 1fr}
+.C-top{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);font-size:13px}
+.C-top .sp{flex:1}
+.C-list{border-right:1px solid var(--line);overflow:auto;padding:8px}
+.C-li{display:grid;grid-template-columns:16px 1fr auto;gap:10px;align-items:start;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:7px;font-size:13px}
+.C-li:hover{background:var(--s2)}
+.C-li.view{background:var(--s3)}
+.C-li .t{line-height:1.35}
+.C-li .id{display:block;margin-top:2px}
+.C-li .st{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--ink-3);margin-top:2px}
+.C-li .st.active{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 3px,transparent 3.5px)}
+.C-li .st.done{border-color:var(--ink-3);background:var(--ink-3)}
+.C-li b{font:600 12px var(--mono);color:var(--ink-2)}
+.C-center{display:flex;flex-direction:column;min-height:0}
+.C-scroll{flex:1;overflow:auto;padding:32px 40px}
+.C-vote{border-top:1px solid var(--line);padding:16px 40px 20px;display:grid;gap:12px}
+.C-side{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.C-people{flex:1;overflow:auto;padding:8px}
+.C-p{display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px}
+.C-p .n{flex:1;font-size:13px}
+.C-p .n small{display:block;color:var(--ink-3);font-size:12px}
+.C-p .v{min-width:32px;height:28px;border-radius:7px;display:grid;place-items:center;font-weight:600;font-variant-numeric:tabular-nums;background:var(--s2);color:var(--ink-3);font-size:13px}
+.C-p .v.yes{background:var(--accent-soft);color:var(--accent)}
+.C-p .v.shown{background:var(--s1);border:1px solid var(--line);color:var(--ink);animation:flip .4s var(--ease) both}
+.C-act{border-top:1px solid var(--line);padding:16px;display:grid;gap:10px}
+.C-act .btn.primary{height:42px}
+.C-act .sec{display:flex;justify-content:center;gap:4px}
+@media (max-width:1080px){.C{grid-template-columns:220px minmax(0,1fr) 260px}}
+@media (max-width:820px){
+  .C{height:auto;grid-template-columns:1fr;grid-template-rows:auto}
+  .C-list{display:none}
+  .C-scroll{padding:20px 16px}
+  .C-vote{padding:14px 16px;position:sticky;bottom:0;background:var(--canvas)}
+  .C-side{border-left:0;border-top:1px solid var(--line)}
+  .C .key kbd{display:none}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="proto" role="toolbar" aria-label="Prototype controls">
+  <span class="lbl" style="padding:0 6px;color:#777">Direction</span>
+  <button data-dir="A" aria-pressed="true">A · Focus</button>
+  <button data-dir="B">B · Number line</button>
+  <button data-dir="C">C · Three-pane</button>
+  <span class="sep"></span>
+  <button data-role="voter" aria-pressed="true">Voter</button>
+  <button data-role="facilitator">Facilitator</button>
+  <span class="sep"></span>
+  <button data-act="theme" aria-label="Toggle dark mode">◐</button>
+  <button data-act="reset" aria-label="Restart round">↺</button>
+</div>
+<div aria-live="polite" class="sr" id="live"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const ICON = {
+  check:'<svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  chev:'<svg class="icon" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>',
+  more:'<svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
+  link:'<svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.66 0l3-3a4 4 0 00-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 00-5.66 0l-3 3a4 4 0 005.66 5.66l1-1"/></svg>',
+  ext:'<svg class="icon" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>',
+  back:'<svg class="icon" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+};
+const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-label="Pointed"><circle cx="16" cy="16" r="3.2" fill="var(--accent)"/><path d="M16 4.5a11.5 11.5 0 0 1 9.96 5.75" stroke="var(--accent)" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M25.96 21.75A11.5 11.5 0 0 1 6.04 21.75" stroke="var(--accent)" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M6.04 10.25A11.5 11.5 0 0 1 9 6.6" stroke="var(--accent)" stroke-width="3" fill="none" stroke-linecap="round"/></svg>';
+
+const SCALE = [1, 2, 3, 5, 8];
+const TEAM = [
+  { id:'me', name:'You', ini:'JB', color:'#5e6ad2' },
+  { id:'p', name:'Priya Shah', ini:'PS', color:'#c2416b' },
+  { id:'m', name:'Marcus Lee', ini:'ML', color:'#2f8f6d' },
+  { id:'e', name:'Elena Ortiz', ini:'EO', color:'#b26a12' },
+  { id:'s', name:'Sam Okafor', ini:'SO', color:'#5b6b82' },
+];
+const TICKETS = [
+  { id:'API-342', title:'Retry failed webhook deliveries', pri:'High', state:'Todo', project:'API reliability', labels:['Backend'],
+    votes:{ p:3, m:5, e:3, s:3 },
+    desc:`<p>Add exponential backoff for failed webhook deliveries and surface the latest delivery status to workspace admins.</p><h3>Acceptance criteria</h3><ul><li>Retry on <code>429</code> and <code>5xx</code> responses</li><li>Cap retries after 24 hours</li><li>Show the next retry time in the delivery log</li><li>Preserve the original request body for every attempt</li></ul><h3>Sub-issues</h3><ul><li><span class="id">API-343</span> Persist delivery attempt history</li><li><span class="id">API-344</span> Add retry timing to the delivery log</li></ul>` },
+  { id:'API-351', title:'Add workspace usage limits', pri:'Medium', state:'Todo', project:'Billing', labels:['Backend','API'],
+    votes:{ p:8, m:3, e:5, s:5 },
+    desc:`<p>Enforce per-workspace API request limits with a clear response when a workspace is over its plan allowance.</p><h3>Acceptance criteria</h3><ul><li>Return <code>429</code> with a <code>Retry-After</code> header</li><li>Limits are read from the workspace plan</li><li>Admins see current usage in settings</li></ul>` },
+  { id:'API-355', title:'Audit log CSV export', pri:'Low', state:'Backlog', project:'Admin', labels:['Frontend'],
+    votes:{ p:2, m:2, e:2, s:2 },
+    desc:`<p>Let admins export the filtered audit log as CSV.</p><h3>Acceptance criteria</h3><ul><li>Export respects the current filters</li><li>Large exports stream instead of timing out</li></ul>` },
+  { id:'API-360', title:'Rotate signing secrets without downtime', pri:'High', state:'Todo', project:'API reliability', labels:['Security'],
+    votes:{ p:5, m:8, e:5, s:8 },
+    desc:`<p>Allow two active webhook signing secrets during rotation so integrations can update without dropped deliveries.</p>` },
+];
+
+const S = {
+  dir: localStorage.getItem('pt-dir') || 'A', role: 'voter', cur: 0, view: 0,
+  phase: 'voting', mine: null, final: null, others: {}, results: TICKETS.map(() => null),
+  menu: null, timers: [], justPicked: false,
+};
+const people = () => TEAM.filter(p => S.role === 'voter' || p.id !== 'me');
+const voted = id => id === 'me' ? S.mine !== null : S.others[id] != null;
+const votedCount = () => people().filter(p => voted(p.id)).length;
+const voteOf = id => id === 'me' ? S.mine : S.others[id];
+function suggestion() {
+  const vs = people().map(p => voteOf(p.id)).filter(v => v != null);
+  if (!vs.length) return null;
+  const avg = vs.reduce((a, b) => a + b, 0) / vs.length;
+  return SCALE.find(v => v >= avg) ?? SCALE[SCALE.length - 1];
+}
+function spread() {
+  const vs = people().map(p => voteOf(p.id)).filter(v => v != null);
+  return { min: Math.min(...vs), max: Math.max(...vs), same: new Set(vs).size === 1, n: vs.length };
+}
+const announce = t => { $('#live').textContent = t; };
+
+function startRound() {
+  S.timers.forEach(clearTimeout); S.timers = [];
+  Object.assign(S, { phase:'voting', mine:null, final:null, others:{}, view:S.cur, menu:null });
+  const t = TICKETS[S.cur];
+  ['p','m','e','s'].forEach((id, i) => {
+    S.timers.push(setTimeout(() => { S.others[id] = t.votes[id]; patch(); maybeAutoReveal(); }, 1400 + i * 900 + Math.random() * 900));
+  });
+  render();
+}
+function maybeAutoReveal() {
+  if (S.phase === 'voting' && votedCount() === people().length) {
+    S.timers.push(setTimeout(reveal, 650));
+  }
+}
+function pick(v) {
+  if (S.phase === 'revealed' && S.role === 'facilitator') { S.final = v; patchKeys(); patchPrimary(); return; }
+  if (S.phase !== 'voting' || S.role !== 'voter' || S.view !== S.cur) return;
+  S.mine = S.mine === v ? null : v;
+  S.justPicked = S.mine !== null;
+  navigator.vibrate?.(8);
+  announce(S.mine === null ? 'Vote cleared' : `You voted ${v}. Change it any time before reveal.`);
+  patch(); maybeAutoReveal();
+}
+function reveal() {
+  if (S.phase !== 'voting') return;
+  S.phase = 'revealed'; S.final = suggestion();
+  const sp = spread();
+  announce(sp.same ? `Votes revealed. Everyone chose ${sp.min}.` : `Votes revealed, from ${sp.min} to ${sp.max}. Suggested ${S.final}.`);
+  render();
+}
+function revote() { S.phase = 'voting'; S.mine = null; S.others = {}; startRound(); }
+function save() {
+  if (S.phase !== 'revealed' || S.final == null) return;
+  const t = TICKETS[S.cur]; S.results[S.cur] = S.final;
+  toast(`${t.id} saved to Linear · ${S.final} points`);
+  S.phase = 'saved';
+  const next = S.results.findIndex((r, i) => r == null && i > S.cur);
+  if (next === -1) { S.timers.push(setTimeout(() => { S.cur = 0; S.results = TICKETS.map(() => null); startRound(); }, 900)); }
+  else S.timers.push(setTimeout(() => { S.cur = next; startRound(); }, 420));
+}
+function skip() { const next = Math.min(S.cur + 1, TICKETS.length - 1); S.cur = next; startRound(); }
+function toast(msg) { const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = ICON.check + msg; document.body.append(el); setTimeout(() => el.remove(), 2500); }
+const av = (p, extra = '', style = '') => `<span class="av ${extra}" style="background:${p.color};${style}" title="${p.name}" aria-label="${p.name}">${p.ini}</span>`;
+
+/* ---------- shared fragments ---------- */
+function ticketHTML(t, showOpen = true) {
+  return `<article class="ticket">
+    <div class="meta"><span class="id">${t.id}</span><span>${t.pri}</span><span>${t.state}</span><span>${t.project}</span>${t.labels.map(l => `<span>${l}</span>`).join('')}
+    ${showOpen ? `<a href="#" style="margin-left:auto;color:var(--ink-3);display:inline-flex;gap:4px;align-items:center;text-decoration:none">Linear ${ICON.ext}</a>` : ''}</div>
+    <h1 id="ticket-title" tabindex="-1">${t.title}</h1>
+    <div class="desc">${t.desc}</div></article>`;
+}
+function keysHTML() {
+  const fac = S.role === 'facilitator', revealed = S.phase === 'revealed';
+  const browsing = S.view !== S.cur;
+  if (fac && !revealed) return '';
+  const sug = revealed ? suggestion() : null;
+  return `<div class="keys" role="group" aria-label="${fac ? 'Final estimate' : 'Your estimate'}">${SCALE.map((v, i) => {
+    const pressed = fac ? S.final === v : S.mine === v;
+    const dis = (!fac && (revealed || browsing || S.phase === 'saved'));
+    return `<button class="key${sug === v ? ' suggested' : ''}" data-v="${v}" aria-pressed="${pressed}" ${dis ? 'disabled' : ''} aria-label="${v} points"><span>${v}</span><kbd>${i + 1}</kbd></button>`;
+  }).join('')}</div>`;
+}
+function statusText() {
+  const n = votedCount(), total = people().length;
+  if (S.phase === 'saved') return 'Saved';
+  if (S.phase === 'revealed') {
+    const sp = spread();
+    return sp.same ? `Everyone chose <b style="color:var(--ink)">${sp.min}</b>` : `Votes from <b style="color:var(--ink)">${sp.min}</b> to <b style="color:var(--ink)">${sp.max}</b>`;
+  }
+  if (S.role === 'voter' && S.mine == null) return `Pick an estimate · ${n} of ${total} voted`;
+  if (S.role === 'voter') return `Voted · waiting for ${total - n}`;
+  return n === total ? 'Everyone has voted' : `${n} of ${total} voted`;
+}
+function primaryHTML() {
+  if (S.role !== 'facilitator') return '';
+  if (S.phase === 'revealed') return `<button class="btn primary" data-act="save" id="primary">Save ${S.final ?? ''} to Linear <kbd>↵</kbd></button>`;
+  const n = votedCount(), total = people().length;
+  return `<button class="btn ${n === total ? 'primary' : ''}" data-act="reveal" id="primary" ${n === 0 ? 'disabled' : ''}>Reveal <kbd>R</kbd></button>`;
+}
+function browsePill() {
+  if (S.view === S.cur) return '';
+  return `<div class="browse-pill rise">Reading ${TICKETS[S.view].id} · voting is on ${TICKETS[S.cur].id}<button class="btn" data-act="return">Back to current</button></div>`;
+}
+
+/* ---------- A · Focus ---------- */
+function renderA() {
+  const t = TICKETS[S.view];
+  const fac = S.role === 'facilitator';
+  return `<div class="A">
+    <header class="A-top">
+      ${MARK}
+      <div class="A-menu">
+        <button class="A-agenda-btn" data-act="menu-agenda" aria-expanded="${S.menu === 'agenda'}" aria-haspopup="menu"><span class="id" style="color:var(--ink)">${TICKETS[S.cur].id}</span><span style="color:var(--ink-3)">${S.cur + 1} of ${TICKETS.length}</span>${ICON.chev}</button>
+        ${S.menu === 'agenda' ? `<div class="A-pop" role="menu">${TICKETS.map((x, i) => `<button class="A-row ${i === S.view ? 'cur' : ''}" role="menuitem" data-view="${i}"><small>${i + 1}</small><span class="id">${x.id}</span><span class="t">${x.title}</span><small>${S.results[i] != null ? S.results[i] + ' pts' : i === S.cur ? 'Now' : ''}</small></button>`).join('')}</div>` : ''}
+      </div>
+      <div class="A-progress" aria-hidden="true">${TICKETS.map((_, i) => `<i class="${S.results[i] != null ? 'done' : i === S.cur ? 'cur' : ''}"></i>`).join('')}</div>
+      <div class="A-team">
+        <span class="status lbl" id="a-count">${votedCount()}/${people().length}</span>
+        <div class="stack" id="a-stack">${people().map(p => av(p, voted(p.id) ? 'voted' : 'waiting')).join('')}</div>
+        ${fac ? `<div class="A-menu"><button class="btn quiet" data-act="menu-more" aria-label="Session actions" aria-expanded="${S.menu === 'more'}">${ICON.more}</button>
+          ${S.menu === 'more' ? `<div class="A-pop right" role="menu"><button class="A-mi" data-act="copy">${ICON.link} Copy invite link</button><button class="A-mi" data-act="skip">Skip ticket <kbd>S</kbd></button><button class="A-mi" data-act="revote">Vote again</button><button class="A-mi">Finish session</button></div>` : ''}</div>`
+          : `<button class="btn quiet" data-act="copy" aria-label="Copy invite link">${ICON.link}</button>`}
+      </div>
+    </header>
+    <main class="A-main">${browsePill() ? `<div style="margin-bottom:20px">${browsePill()}</div>` : ''}${ticketHTML(t)}</main>
+    <section class="A-dock" aria-label="Voting">
+      <div class="A-dock-in">
+        ${S.phase === 'revealed' ? `<div class="A-reveal" aria-label="Revealed votes">${people().map((p, i) => {
+          const v = voteOf(p.id);
+          return `<span class="A-vote ${v == null ? 'none' : ''} ${v === S.final ? 'hi' : ''}" style="animation-delay:${i * 60}ms">${av(p)}<b>${v ?? 'No vote'}</b></span>`;
+        }).join('')}</div>` : ''}
+        <div class="A-dock-row">
+          <span class="status" id="status" role="status">${statusText()}</span>
+          ${S.phase === 'revealed' ? (fac ? `<button class="btn quiet" data-act="revote">Vote again</button>` : '') : ''}
+          <span id="primary-slot">${primaryHTML()}</span>
+        </div>
+        <div id="keys">${keysHTML()}</div>
+      </div>
+    </section>
+  </div>`;
+}
+
+/* ---------- B · Number line ---------- */
+function renderB() {
+  const t = TICKETS[S.view];
+  const fac = S.role === 'facilitator';
+  const pos = v => 8 + (SCALE.indexOf(v) / (SCALE.length - 1)) * 84;
+  const revealed = S.phase === 'revealed';
+  let chips = '', band = '', verdict = '';
+  if (revealed) {
+    const groups = {};
+    people().forEach(p => { const v = voteOf(p.id); if (v != null) (groups[v] ||= []).push(p); });
+    let k = 0;
+    chips = Object.entries(groups).map(([v, ps]) => `<div class="B-chips" style="left:${pos(+v)}%">${ps.map(p => av(p, '', `animation-delay:${(k++) * 70}ms`)).join('')}</div>`).join('');
+    const sp = spread();
+    band = sp.same ? '' : `<div class="B-band" style="left:${pos(sp.min)}%;width:${pos(sp.max) - pos(sp.min)}%"></div>`;
+    verdict = `<div class="B-verdict rise" style="animation-delay:.45s">${sp.same ? `<strong>Unanimous · ${sp.min}</strong>Everyone agrees.` : `<strong>Suggest ${suggestion()}</strong>${sp.max === SCALE[SCALE.indexOf(sp.min) + 1] ? 'Close — one step apart.' : `Spread ${sp.min}–${sp.max}. Hear from ${people().filter(p => [sp.min, sp.max].includes(voteOf(p.id))).map(p => p.name.split(' ')[0]).slice(0, 2).join(' and ')}.`}`}</div>`;
+  }
+  return `<div class="B">
+    <section class="B-ticket">
+      <div class="B-top">${MARK}<span>Platform pointing</span><span>·</span>
+        <label style="display:inline-flex;gap:6px;align-items:center">Ticket <select data-act="view-select" style="font:inherit;border:1px solid var(--line);background:var(--s1);color:var(--ink);border-radius:6px;padding:3px 6px">${TICKETS.map((x, i) => `<option value="${i}" ${i === S.view ? 'selected' : ''}>${x.id}${i === S.cur ? ' · now' : S.results[i] != null ? ` · ${S.results[i]} pts` : ''}</option>`).join('')}</select></label></div>
+      ${browsePill() ? `<div style="margin-bottom:20px">${browsePill()}</div>` : ''}
+      ${ticketHTML(t)}
+    </section>
+    <section class="B-stage" aria-label="Voting">
+      <div class="B-stage-h"><span class="status" id="status" role="status"><span class="dot live"></span>${statusText()}</span>${fac ? `<button class="btn quiet" data-act="skip">Skip</button>` : ''}</div>
+      <div class="B-line-wrap">
+        <div class="B-q">${revealed ? 'Where the team landed' : 'Votes stay hidden until everyone is in'}</div>
+        <div class="B-line">
+          <div class="B-axis"></div>${band}
+          ${revealed ? chips : `<div class="B-pending" id="b-pending">${people().map(p => av(p, voted(p.id) ? 'voted' : 'waiting')).join('')}</div>`}
+          ${SCALE.map(v => `<div class="B-tick" style="left:${pos(v)}%"><i></i>${fac && revealed ? `<button data-v="${v}" aria-pressed="${S.final === v}" aria-label="Choose ${v}">${v}</button>` : `<span style="font-weight:600;color:var(--ink-3);height:28px;display:grid;place-items:center;font-variant-numeric:tabular-nums">${v}</span>`}</div>`).join('')}
+        </div>
+        ${verdict}
+      </div>
+      <div class="B-foot">
+        ${!fac ? `<div id="keys">${keysHTML()}</div>` : ''}
+        ${fac ? `<div class="row">${revealed ? `<button class="btn" data-act="revote">Vote again</button>` : ''}<span id="primary-slot" style="display:contents">${primaryHTML().replace('class="btn', 'style="flex:1;height:44px" class="btn')}</span></div>` : ''}
+      </div>
+    </section>
+  </div>`;
+}
+
+/* ---------- C · Three-pane ---------- */
+function renderC() {
+  const t = TICKETS[S.view];
+  const fac = S.role === 'facilitator';
+  const revealed = S.phase === 'revealed';
+  return `<div class="C">
+    <header class="C-top">${MARK}<b style="font-weight:600">Platform pointing</b><span class="status"><span class="dot live"></span>Live · ${S.results.filter(r => r != null).length} of ${TICKETS.length} estimated</span><span class="sp"></span><button class="btn quiet" data-act="copy">${ICON.link} Invite</button>${fac ? `<button class="btn quiet">Finish</button>` : ''}</header>
+    <nav class="C-list" aria-label="Agenda">${TICKETS.map((x, i) => `<button class="C-li ${i === S.view ? 'view' : ''}" data-view="${i}"><span class="st ${i === S.cur ? 'active' : S.results[i] != null ? 'done' : ''}"></span><span class="t">${x.title}<span class="id">${x.id}</span></span>${S.results[i] != null ? `<b>${S.results[i]}</b>` : ''}</button>`).join('')}</nav>
+    <main class="C-center">
+      <div class="C-scroll">${browsePill() ? `<div style="margin-bottom:20px">${browsePill()}</div>` : ''}${ticketHTML(t)}</div>
+      ${!fac ? `<div class="C-vote"><span class="status" id="status" role="status">${statusText()}</span><div id="keys">${keysHTML()}</div></div>` : revealed ? `<div class="C-vote"><span class="status">Final estimate · suggested ${suggestion()}</span><div id="keys">${keysHTML()}</div></div>` : ''}
+    </main>
+    <aside class="C-side" aria-label="Team">
+      <div class="C-people" id="c-people">${peopleC()}</div>
+      ${fac ? `<div class="C-act">${fac ? `<span class="status" id="${fac ? 'status' : ''}" role="status">${statusText()}</span>` : ''}<span id="primary-slot" style="display:grid">${primaryHTML()}</span><div class="sec">${revealed ? `<button class="btn quiet" data-act="revote">Vote again</button>` : ''}<button class="btn quiet" data-act="skip">Skip</button></div></div>` : ''}
+    </aside>
+  </div>`;
+}
+function peopleC() {
+  const revealed = S.phase === 'revealed';
+  return people().map((p, i) => {
+    const v = voteOf(p.id);
+    const cell = revealed ? `<span class="v shown" style="animation-delay:${i * 60}ms">${v ?? '–'}</span>` : `<span class="v ${voted(p.id) ? 'yes' : ''}">${voted(p.id) ? ICON.check : ''}</span>`;
+    return `<div class="C-p">${av(p)}<span class="n">${p.name}<small>${voted(p.id) ? 'Voted' : 'Reading'}</small></span>${cell}</div>`;
+  }).join('');
+}
+
+/* ---------- render & patch ---------- */
+function render() {
+  document.documentElement.dataset.dir = S.dir;
+  $('#app').innerHTML = S.dir === 'A' ? renderA() : S.dir === 'B' ? renderB() : renderC();
+  document.querySelectorAll('.proto [data-dir]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dir === S.dir));
+  document.querySelectorAll('.proto [data-role]').forEach(b => b.setAttribute('aria-pressed', b.dataset.role === S.role));
+}
+function patchKeys() {
+  document.querySelectorAll('.key[data-v], .B-tick button[data-v]').forEach(k => {
+    const v = +k.dataset.v;
+    const pressed = S.role === 'facilitator' ? S.final === v : S.mine === v;
+    const was = k.getAttribute('aria-pressed') === 'true';
+    k.setAttribute('aria-pressed', pressed);
+    if (pressed && !was && k.classList.contains('key')) { k.classList.remove('pop'); void k.offsetWidth; k.classList.add('pop'); }
+  });
+}
+function patchPrimary() { const slot = $('#primary-slot'); if (slot) { const h = primaryHTML(); slot.innerHTML = S.dir === 'B' ? h.replace('class="btn', 'style="flex:1;height:44px" class="btn') : h; } }
+function patch() {
+  patchKeys(); patchPrimary();
+  const st = $('#status'); if (st) st.innerHTML = (S.dir === 'B' ? '<span class="dot live"></span>' : '') + statusText();
+  const stack = $('#a-stack'); if (stack) stack.innerHTML = people().map(p => av(p, voted(p.id) ? 'voted' : 'waiting')).join('');
+  const cnt = $('#a-count'); if (cnt) cnt.textContent = `${votedCount()}/${people().length}`;
+  const bp = $('#b-pending'); if (bp) bp.innerHTML = people().map(p => av(p, voted(p.id) ? 'voted' : 'waiting')).join('');
+  const cp = $('#c-people'); if (cp && S.phase === 'voting') cp.innerHTML = peopleC();
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const proto = e.target.closest('.proto button');
+  if (proto) {
+    if (proto.dataset.dir) { S.dir = proto.dataset.dir; localStorage.setItem('pt-dir', S.dir); S.menu = null; render(); }
+    if (proto.dataset.role) { S.role = proto.dataset.role; startRound(); }
+    if (proto.dataset.act === 'theme') document.documentElement.classList.toggle('dark');
+    if (proto.dataset.act === 'reset') startRound();
+    return;
+  }
+  const key = e.target.closest('[data-v]'); if (key) return pick(+key.dataset.v);
+  const view = e.target.closest('[data-view]');
+  if (view) { S.view = +view.dataset.view; S.menu = null; render(); $('#ticket-title')?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); return; }
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'menu-agenda' || act === 'menu-more') { const m = act.slice(5); S.menu = S.menu === m ? null : m; render(); return; }
+  if (S.menu && !e.target.closest('.A-pop')) { S.menu = null; render(); }
+  if (act === 'reveal') reveal();
+  if (act === 'save') save();
+  if (act === 'revote') revote();
+  if (act === 'skip') skip();
+  if (act === 'return') { S.view = S.cur; render(); }
+  if (act === 'copy') toast('Invite link copied');
+});
+document.addEventListener('change', e => { if (e.target.dataset.act === 'view-select') { S.view = +e.target.value; render(); } });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select,[contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = +e.key;
+  if (n >= 1 && n <= SCALE.length) { pick(SCALE[n - 1]); return; }
+  const k = e.key.toLowerCase();
+  if (S.role === 'facilitator') {
+    if (k === 'r') reveal();
+    if (e.key === 'Enter' && S.phase === 'revealed' && !e.target.closest('button:not(#primary)')) { e.preventDefault(); save(); }
+    if (k === 's' && S.phase !== 'saved') skip();
+  }
+  if (e.key === 'Escape') { if (S.menu) { S.menu = null; render(); } else if (S.view !== S.cur) { S.view = S.cur; render(); } }
+  if (k === 'j' || k === 'k') { S.view = Math.max(0, Math.min(TICKETS.length - 1, S.view + (k === 'j' ? 1 : -1))); render(); }
+});
+if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark');
+const params = new URLSearchParams(location.search);
+if (params.get('dir')) S.dir = params.get('dir');
+if (params.get('role')) S.role = params.get('role');
+if (params.get('theme') === 'light') document.documentElement.classList.remove('dark');
+if (params.get('theme') === 'dark') document.documentElement.classList.add('dark');
+if (params.get('proto') === 'hide') document.querySelector('.proto').style.display = 'none';
+startRound();
+</script>
+</body>
+</html>
