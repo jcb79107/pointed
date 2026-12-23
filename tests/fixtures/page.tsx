@@ -62,7 +62,7 @@ export default async function Fixture({
           teams={teams}
           initialSessions={["2026-10-14T01:30:00Z", "2026-10-14T23:30:00Z"].map((updatedAt, index) => ({
             id: `session-${index}`, code: `demo-${index}`, title: `Timezone session ${index + 1}`,
-            teamName: "Platform API", status: "draft", updatedAt,
+            teamName: "Platform API", teamId: "team-a", hosted: true, status: scenario === "returning" ? "ended" : "draft", updatedAt,
             activeQueueItemId: null, issueCount: 0,
           }))}
         />

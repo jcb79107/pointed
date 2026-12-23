@@ -50,6 +50,7 @@ import {
 import {
   canAddQueueItems,
   canClearQueue,
+  linearIssueFields,
   queueItemRemovalError,
 } from "@/lib/queue";
 import { broadcastSessionChanged } from "@/lib/realtime";
@@ -157,6 +158,8 @@ export async function listPokerSessions(
       code: pokerSessions.code,
       title: pokerSessions.title,
       teamName: pokerSessions.teamName,
+      teamId: pokerSessions.teamId,
+      hosted: sql<boolean>`${pokerSessions.hostUserId} = ${userId}`,
       status: pokerSessions.status,
       updatedAt: pokerSessions.updatedAt,
       activeQueueItemId: pokerSessions.activeQueueItemId,
@@ -245,23 +248,9 @@ export async function addQueueItems(input: {
           sessionId: input.sessionId,
           linearIssueId: issue.id,
           identifier: issue.identifier,
-          title: issue.title,
-          description: issue.description,
+          ...linearIssueFields(issue),
           url: issue.url,
-          priorityLabel: issue.priorityLabel,
-          priority: issue.priority,
-          linearSortOrder: issue.sortOrder,
-          stateName: issue.stateName,
-          assigneeName: issue.assigneeName,
-          projectName: issue.projectName,
-          labels: issue.labels,
-          subIssues: issue.subIssues,
-          attachments: issue.attachments,
           position: start + index,
-          currentEstimate: issue.estimate,
-          linearCreatedAt: new Date(issue.createdAt),
-          linearUpdatedAt: new Date(issue.updatedAt),
-          dueDate: issue.dueDate,
         })),
       )
       .onConflictDoNothing()
@@ -457,21 +446,7 @@ export async function startPokerSession(sessionId: string, userId: string) {
       .update(queueItems)
       .set({
         status: "active",
-        title: refreshedFirst.title,
-        description: refreshedFirst.description,
-        priorityLabel: refreshedFirst.priorityLabel,
-        priority: refreshedFirst.priority,
-        linearSortOrder: refreshedFirst.sortOrder,
-        stateName: refreshedFirst.stateName,
-        assigneeName: refreshedFirst.assigneeName,
-        projectName: refreshedFirst.projectName,
-        labels: refreshedFirst.labels,
-        subIssues: refreshedFirst.subIssues,
-        attachments: refreshedFirst.attachments,
-        currentEstimate: refreshedFirst.estimate,
-        linearCreatedAt: new Date(refreshedFirst.createdAt),
-        linearUpdatedAt: new Date(refreshedFirst.updatedAt),
-        dueDate: refreshedFirst.dueDate,
+        ...linearIssueFields(refreshedFirst),
         activeStartedAt: startedAt,
         elapsedSeconds: 0,
         updatedAt: startedAt,
@@ -779,12 +754,35 @@ export async function getSessionSnapshot(
   };
 }
 
+async function lockRound(tx: Transaction, sessionId: string, expectedRoundId: string) {
+  const [round] = await tx.select().from(rounds).where(and(
+    eq(rounds.sessionId, sessionId),
+    eq(rounds.id, expectedRoundId),
+    inArray(rounds.status, ["voting", "revealed"]),
+  )).for("update");
+  if (!round) throw new StaleRoundError();
+  return round;
+}
+
+async function lockRoomState(tx: Transaction, session: typeof pokerSessions.$inferSelect, expectedRoundId: string | null) {
+  if (expectedRoundId) {
+    const round = await lockRound(tx, session.id, expectedRoundId);
+    if (round.queueItemId !== session.activeQueueItemId) throw new StaleRoundError();
+    return round;
+  }
+  const [locked] = await tx.select().from(pokerSessions)
+    .where(eq(pokerSessions.id, session.id)).for("update");
+  if (!locked || locked.activeQueueItemId || locked.status !== session.status) throw new StaleRoundError();
+  return null;
+}
+
 export async function refreshActiveIssuePreview(
   sessionId: string,
   userId: string,
+  expectedRoundId: string,
 ) {
   const { session } = await requireMembership(sessionId, userId);
-  if (!session.activeQueueItemId) throw new Error("No active issue");
+  if (!session.activeQueueItemId) throw new StaleRoundError();
   const [item] = await db
     .select()
     .from(queueItems)
@@ -802,30 +800,18 @@ export async function refreshActiveIssuePreview(
     throw new Error("The Linear issue no longer belongs to this team");
   }
   await db.transaction(async (tx) => {
+    const round = await lockRound(tx, sessionId, expectedRoundId);
+    if (round.queueItemId !== session.activeQueueItemId) throw new StaleRoundError();
     await tx
       .update(queueItems)
       .set({
         identifier: refreshed.identifier,
-        title: refreshed.title,
-        description: refreshed.description,
+        ...linearIssueFields(refreshed),
         url: refreshed.url,
-        priorityLabel: refreshed.priorityLabel,
-        priority: refreshed.priority,
-        linearSortOrder: refreshed.sortOrder,
-        stateName: refreshed.stateName,
-        assigneeName: refreshed.assigneeName,
-        projectName: refreshed.projectName,
-        labels: refreshed.labels,
-        subIssues: refreshed.subIssues,
-        attachments: refreshed.attachments,
-        currentEstimate: refreshed.estimate,
         finalEstimate: null,
         groomingOutcome: null,
         groomingNote: null,
         decidedAt: null,
-        linearCreatedAt: new Date(refreshed.createdAt),
-        linearUpdatedAt: new Date(refreshed.updatedAt),
-        dueDate: refreshed.dueDate,
         updatedAt: new Date(),
       })
       .where(eq(queueItems.id, item.id));
@@ -842,32 +828,14 @@ export async function refreshActiveIssuePreview(
 export async function castVote(input: {
   sessionId: string;
   userId: string;
+  expectedRoundId: string;
   value: VoteValue;
 }) {
   const { session } = await requireMembership(input.sessionId, input.userId);
 
   await db.transaction(async (tx) => {
-    const [round] = await tx
-      .select()
-      .from(rounds)
-      .where(
-        and(
-          eq(rounds.sessionId, input.sessionId),
-          eq(rounds.status, "voting"),
-        ),
-      )
-      .orderBy(desc(rounds.createdAt))
-      .limit(1);
-    if (!round) throw new Error("There is no active voting round");
-    await tx.execute(sql`select id from rounds where id = ${round.id} for update`);
-    const [lockedRound] = await tx
-      .select({ status: rounds.status })
-      .from(rounds)
-      .where(eq(rounds.id, round.id))
-      .limit(1);
-    if (lockedRound?.status !== "voting") {
-      throw new Error("This round has already been revealed");
-    }
+    const round = await lockRound(tx, input.sessionId, input.expectedRoundId);
+    if (round.status !== "voting") throw new StaleRoundError();
 
     const [eligible] = await tx
       .select({ userId: roundVoters.userId })
@@ -954,22 +922,23 @@ export async function castVote(input: {
   await broadcastSessionChanged(input.sessionId, "vote-updated");
 }
 
-export async function revealRound(sessionId: string, userId: string) {
+export async function revealRound(sessionId: string, userId: string, expectedRoundId: string) {
   await requireFacilitator(sessionId, userId);
   const [round] = await db
     .update(rounds)
     .set({ status: "revealed", revealedAt: new Date() })
     .where(
-      and(eq(rounds.sessionId, sessionId), eq(rounds.status, "voting")),
+      and(eq(rounds.id, expectedRoundId), eq(rounds.sessionId, sessionId), eq(rounds.status, "voting")),
     )
     .returning();
-  if (round) await audit(sessionId, userId, "round.revealed", { roundId: round.id });
+  if (!round) throw new StaleRoundError();
+  await audit(sessionId, userId, "round.revealed", { roundId: round.id });
   await broadcastSessionChanged(sessionId, "round-revealed");
 }
 
-export async function revoteRound(sessionId: string, userId: string) {
+export async function revoteRound(sessionId: string, userId: string, expectedRoundId: string) {
   const { session } = await requireFacilitator(sessionId, userId);
-  if (!session.activeQueueItemId) throw new Error("No active issue");
+  if (!session.activeQueueItemId) throw new StaleRoundError();
   const [item] = await db
     .select()
     .from(queueItems)
@@ -978,6 +947,8 @@ export async function revoteRound(sessionId: string, userId: string) {
   if (!item) throw new Error("Active issue not found");
 
   await db.transaction(async (tx) => {
+    const round = await lockRound(tx, sessionId, expectedRoundId);
+    if (round.queueItemId !== session.activeQueueItemId) throw new StaleRoundError();
     await tx
       .update(rounds)
       .set({ status: "abandoned" })
@@ -1000,6 +971,7 @@ export async function revoteRound(sessionId: string, userId: string) {
 
 export async function setParticipantRole(input: {
   sessionId: string;
+  expectedRoundId: string | null;
   actorUserId: string;
   participantUserId: string;
   role: ParticipantRole;
@@ -1038,6 +1010,7 @@ export async function setParticipantRole(input: {
         ? false
         : Boolean(input.votingEnabled);
   await db.transaction(async (tx) => {
+    const round = await lockRoomState(tx, session, input.expectedRoundId);
     await tx
       .update(participants)
       .set({ role: input.role, votingEnabled, updatedAt: new Date() })
@@ -1048,18 +1021,7 @@ export async function setParticipantRole(input: {
         ),
       );
 
-    const [round] = await tx
-      .select()
-      .from(rounds)
-      .where(
-        and(
-          eq(rounds.sessionId, input.sessionId),
-          eq(rounds.status, "voting"),
-        ),
-      )
-      .orderBy(desc(rounds.createdAt))
-      .limit(1);
-    if (round) {
+    if (round?.status === "voting") {
       if (
         input.addToCurrentRound && votingEnabled
       ) {
@@ -1141,6 +1103,7 @@ export async function setParticipantRole(input: {
 
 export async function activateQueueItem(input: {
   sessionId: string;
+  expectedRoundId: string | null;
   userId: string;
   queueItemId: string;
 }) {
@@ -1175,6 +1138,7 @@ export async function activateQueueItem(input: {
         .limit(1)
     : [];
   await db.transaction(async (tx) => {
+    await lockRoomState(tx, session, input.expectedRoundId);
     await tx
       .update(rounds)
       .set({ status: "abandoned" })
@@ -1203,26 +1167,12 @@ export async function activateQueueItem(input: {
       .update(queueItems)
       .set({
         status: "active",
-        title: refreshed.title,
-        description: refreshed.description,
-        priorityLabel: refreshed.priorityLabel,
-        priority: refreshed.priority,
-        linearSortOrder: refreshed.sortOrder,
-        stateName: refreshed.stateName,
-        assigneeName: refreshed.assigneeName,
-        projectName: refreshed.projectName,
-        labels: refreshed.labels,
-        subIssues: refreshed.subIssues,
-        attachments: refreshed.attachments,
-        currentEstimate: refreshed.estimate,
+        ...linearIssueFields(refreshed),
         finalEstimate: null,
         groomingOutcome: null,
         groomingNote: null,
         decidedAt: null,
         activeStartedAt: activatedAt,
-        linearCreatedAt: new Date(refreshed.createdAt),
-        linearUpdatedAt: new Date(refreshed.updatedAt),
-        dueDate: refreshed.dueDate,
         updatedAt: activatedAt,
       })
       .where(eq(queueItems.id, target.id));
@@ -1241,9 +1191,9 @@ export async function activateQueueItem(input: {
   await broadcastSessionChanged(input.sessionId, "issue-activated");
 }
 
-export async function skipActiveItem(sessionId: string, userId: string) {
+export async function skipActiveItem(sessionId: string, userId: string, expectedRoundId: string) {
   const { session } = await requireFacilitator(sessionId, userId);
-  if (!session.activeQueueItemId) throw new Error("No active issue");
+  if (!session.activeQueueItemId) throw new StaleRoundError();
   const queue = await db
     .select({
       id: queueItems.id,
@@ -1270,15 +1220,19 @@ export async function skipActiveItem(sessionId: string, userId: string) {
   const decidedAt = new Date();
 
   await db.transaction(async (tx) => {
-    await tx
+    const [skipped] = await tx
       .update(rounds)
       .set({ status: "abandoned" })
       .where(
         and(
+          eq(rounds.id, expectedRoundId),
+          eq(rounds.queueItemId, activeItem.id),
           eq(rounds.sessionId, sessionId),
           inArray(rounds.status, ["voting", "revealed"]),
         ),
-      );
+      )
+      .returning({ id: rounds.id });
+    if (!skipped) throw new StaleRoundError();
     await tx
       .update(queueItems)
       .set({
@@ -1300,22 +1254,8 @@ export async function skipActiveItem(sessionId: string, userId: string) {
         .update(queueItems)
         .set({
           status: "active",
-          title: refreshedNext!.title,
-          description: refreshedNext!.description,
-          priorityLabel: refreshedNext!.priorityLabel,
-          priority: refreshedNext!.priority,
-          linearSortOrder: refreshedNext!.sortOrder,
-          stateName: refreshedNext!.stateName,
-          assigneeName: refreshedNext!.assigneeName,
-          projectName: refreshedNext!.projectName,
-          labels: refreshedNext!.labels,
-          subIssues: refreshedNext!.subIssues,
-          attachments: refreshedNext!.attachments,
-          currentEstimate: refreshedNext!.estimate,
+          ...linearIssueFields(refreshedNext!),
           activeStartedAt: decidedAt,
-          linearCreatedAt: new Date(refreshedNext!.createdAt),
-          linearUpdatedAt: new Date(refreshedNext!.updatedAt),
-          dueDate: refreshedNext!.dueDate,
           updatedAt: decidedAt,
         })
         .where(eq(queueItems.id, nextId));
@@ -1361,7 +1301,7 @@ export async function skipActiveItem(sessionId: string, userId: string) {
   await broadcastSessionChanged(sessionId, "issue-skipped");
 }
 
-export async function finishPokerSession(sessionId: string, userId: string) {
+export async function finishPokerSession(sessionId: string, userId: string, expectedRoundId: string | null) {
   const { session } = await requireFacilitator(sessionId, userId);
   if (session.status === "ended") return;
   const finishedAt = new Date();
@@ -1373,6 +1313,7 @@ export async function finishPokerSession(sessionId: string, userId: string) {
         .limit(1)
     : [];
   await db.transaction(async (tx) => {
+    await lockRoomState(tx, session, expectedRoundId);
     await tx
       .update(rounds)
       .set({ status: "abandoned" })
@@ -1429,34 +1370,13 @@ export async function finalizeEstimate(input: {
   userId: string;
   estimate: number;
   overwrite?: boolean;
-  // shortcut: optional for older clients, require once all clients send round identity.
-  expectedRoundId?: string;
+  expectedRoundId: string;
 }) {
   const { session } = await requireFacilitator(input.sessionId, input.userId);
-  if (!session.activeQueueItemId) {
-    if (input.expectedRoundId) throw new StaleRoundError();
-    throw new Error("No active issue");
-  }
-  const [item] = await db
-    .select()
-    .from(queueItems)
-    .where(eq(queueItems.id, session.activeQueueItemId))
-    .limit(1);
-  const [round] = await db
-    .select()
-    .from(rounds)
-    .where(
-      and(
-        eq(rounds.queueItemId, session.activeQueueItemId),
-        eq(rounds.status, "revealed"),
-      ),
-    )
-    .orderBy(desc(rounds.createdAt))
-    .limit(1);
-  if (input.expectedRoundId && round?.id !== input.expectedRoundId) {
-    throw new StaleRoundError();
-  }
-  if (!item || !round) throw new Error("Reveal the round before finalizing");
+  if (!session.activeQueueItemId) throw new StaleRoundError();
+  const [item] = await db.select().from(queueItems)
+    .where(eq(queueItems.id, session.activeQueueItemId)).limit(1);
+  if (!item) throw new StaleRoundError();
 
   if (!isFinalizableEstimate(input.estimate, session.pointingCards)) {
     throw new Error(
@@ -1466,27 +1386,15 @@ export async function finalizeEstimate(input: {
 
   let attemptedWriteback = false;
   try {
-    const changed = await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select id from rounds where id = ${round.id} for update`,
-      );
-      const [lockedRound] = await tx
-        .select()
-        .from(rounds)
-        .where(eq(rounds.id, round.id))
-        .limit(1);
-      if (input.expectedRoundId && lockedRound?.status !== "revealed") {
+    await db.transaction(async (tx) => {
+      const round = await lockRound(tx, input.sessionId, input.expectedRoundId);
+      if (round.status !== "revealed" || round.queueItemId !== item.id) {
         throw new StaleRoundError();
       }
-      if (!lockedRound || lockedRound.status === "finalized") return false;
-      if (lockedRound.status !== "revealed") {
-        throw new Error("Round is no longer ready to finalize");
-      }
-
       const latest = await getLinearIssue(input.userId, item.linearIssueId);
       requireEstimableIssue(latest);
       if (
-        latest.estimate !== lockedRound.estimateAtStart &&
+        latest.estimate !== round.estimateAtStart &&
         latest.estimate !== input.estimate &&
         !input.overwrite
       ) {
@@ -1494,12 +1402,6 @@ export async function finalizeEstimate(input: {
           `CONFLICT:Linear now has estimate ${latest.estimate ?? "none"}; confirm overwrite to continue.`,
         );
       }
-      attemptedWriteback = true;
-      await updateLinearIssueEstimate(
-        input.userId,
-        item.linearIssueId,
-        input.estimate,
-      );
       const finalizedAt = new Date();
 
       const queue = await tx
@@ -1547,22 +1449,8 @@ export async function finalizeEstimate(input: {
           .update(queueItems)
           .set({
             status: "active",
-            title: refreshedNext.title,
-            description: refreshedNext.description,
-            priorityLabel: refreshedNext.priorityLabel,
-            priority: refreshedNext.priority,
-            linearSortOrder: refreshedNext.sortOrder,
-            stateName: refreshedNext.stateName,
-            assigneeName: refreshedNext.assigneeName,
-            projectName: refreshedNext.projectName,
-            labels: refreshedNext.labels,
-            subIssues: refreshedNext.subIssues,
-            attachments: refreshedNext.attachments,
-            currentEstimate: refreshedNext.estimate,
+            ...linearIssueFields(refreshedNext),
             activeStartedAt: finalizedAt,
-            linearCreatedAt: new Date(refreshedNext.createdAt),
-            linearUpdatedAt: new Date(refreshedNext.updatedAt),
-            dueDate: refreshedNext.dueDate,
             updatedAt: finalizedAt,
           })
           .where(eq(queueItems.id, nextId));
@@ -1598,7 +1486,7 @@ export async function finalizeEstimate(input: {
         {
           sessionId: input.sessionId,
           actorUserId: input.userId,
-          eventType: "linear.writeback_succeeded",
+          eventType: latest.estimate === input.estimate ? "linear.estimate_matched" : "linear.writeback_succeeded",
           metadata: {
             linearIssueId: item.linearIssueId,
             estimate: input.estimate,
@@ -1616,26 +1504,29 @@ export async function finalizeEstimate(input: {
           },
         },
       ]);
-      return true;
+      // Finish all fallible local work before the external write. Commit can still fail.
+      if (latest.estimate !== input.estimate) {
+        attemptedWriteback = true;
+        await updateLinearIssueEstimate(input.userId, item.linearIssueId, input.estimate);
+      }
     });
-    if (changed) {
-      await broadcastSessionChanged(input.sessionId, "estimate-finalized");
-    }
   } catch (error) {
     if (attemptedWriteback) {
       await audit(
         input.sessionId,
         input.userId,
-        "linear.writeback_failed",
+        "linear.writeback_uncertain",
         {
           linearIssueId: item.linearIssueId,
           message:
             error instanceof Error ? error.message.slice(0, 300) : "Unknown",
         },
       ).catch(() => undefined);
+      throw new Error("UNPROCESSABLE:Linear may have saved this estimate. Refresh the room and check Linear before confirming again.");
     }
     throw error;
   }
+  await broadcastSessionChanged(input.sessionId, "estimate-finalized");
 }
 
 export async function requireRealtimeChannelAccess(

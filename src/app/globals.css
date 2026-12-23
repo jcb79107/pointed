@@ -848,7 +848,7 @@ code {
   gap: 10px;
 }
 
-.header-user > span {
+.header-user > span:not(.feedback-control) {
   display: grid;
   width: 34px;
   height: 34px;
@@ -900,6 +900,13 @@ code {
   padding: 66px 0 80px;
 }
 
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+.session-actions .button { white-space: normal; overflow-wrap: anywhere; min-height: 44px; }
 .dashboard-welcome {
   display: flex;
   align-items: flex-end;
@@ -1069,7 +1076,7 @@ code {
 
 .session-row {
   display: grid;
-  grid-template-columns: 38px 1fr auto 90px;
+  grid-template-columns: 38px minmax(0, 1fr) auto 115px;
   align-items: center;
   gap: 15px;
   min-height: 76px;
@@ -1650,8 +1657,11 @@ code {
     grid-column: 1;
   }
 
+  .dashboard-shell .app-header { padding-inline: 14px; }
+  .dashboard-shell .header-user { gap: 6px; }
+  .dashboard-shell .header-user > div { display: none; }
   .session-row {
-    grid-template-columns: 36px 1fr auto;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
   }
 
   .session-meta {
@@ -7337,6 +7347,9 @@ h3,
   }
 }
 
+@media (max-width: 360px) {
+  .dashboard-shell .header-user > span:not(.feedback-control) { display: none; }
+}
 @media (max-width: 700px) {
   .landing-nav,
   .hero,

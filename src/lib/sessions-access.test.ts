@@ -63,6 +63,7 @@ import { getCurrentUser, requireCurrentUser } from "./auth";
 import { hashToken } from "./crypto";
 import {
   addQueueItems,
+  finalizeEstimate,
   createPokerSession,
   getSessionSnapshot,
   joinPokerSession,
@@ -156,11 +157,12 @@ function readSnapshot(id: string) {
     context(id),
   );
 }
-function cast(id: string, value: number) {
-  return vote(post(`/api/sessions/${id}/vote`, { value }), context(id));
+let displayedRound: string;
+function cast(id: string, value: number, expectedRoundId = displayedRound) {
+  return vote(post(`/api/sessions/${id}/vote`, { value, expectedRoundId }), context(id));
 }
 function act(id: string, body: Record<string, unknown>) {
-  return sessionAction(post(`/api/sessions/${id}/actions`, body), context(id));
+  return sessionAction(post(`/api/sessions/${id}/actions`, { expectedRoundId: displayedRound, ...body }), context(id));
 }
 function rejoin(code: string) {
   return joinSession(post(`/api/s/${code}/join`, {}), {
@@ -240,6 +242,7 @@ async function liveSession(autoReveal = false) {
   expect(snapshot.round?.eligibleVoterIds.toSorted()).toEqual(
     [host.id, voter.id].toSorted(),
   );
+  displayedRound = snapshot.round!.id;
   return { host, voter, session, roundId: snapshot.round!.id };
 }
 type Fixture = Awaited<ReturnType<typeof liveSession>>;
@@ -630,11 +633,100 @@ describe.each(["voter", "host"] as const)("current team-access enforcement for %
 
 
 describe("finalization round identity", () => {
+  it("distinguishes rooms I hosted from rooms I joined for quick preparation", async () => {
+    const { host, voter, session } = await liveSession();
+    for (const user of [host, voter]) {
+      const sessions = await listPokerSessions(user.id, user.organizationId);
+      expect(sessions).toMatchObject([{ id: session.id, teamId: team.id, hosted: user.id === host.id }]);
+    }
+  });
+
+  it("rejects commands from older clients without a round ID", async () => {
+    const { host, session } = await liveSession();
+    await asUser(host);
+    const id = session.id;
+    const before = await getSessionSnapshot(id, host.id);
+    expect((await vote(post(`/api/sessions/${id}/vote`, { value: 2 }), context(id))).status).toBe(400);
+    for (const action of ["reveal", "finish", "revote", "finalize", "skip", "refresh-issue"]) {
+      expect((await act(id, { action, estimate: 2, expectedRoundId: undefined })).status).toBe(400);
+    }
+    expect(await getSessionSnapshot(id, host.id)).toEqual(before);
+  });
+
+  it("reconciles a lost Linear response on explicit confirmation without writing twice", async () => {
+    const { host, session, roundId } = await liveSession();
+    await asUser(host);
+    const before = await responseSnapshot(await act(session.id, { action: "reveal" }));
+    const command = { sessionId: session.id, userId: host.id, expectedRoundId: roundId, estimate: 2 };
+    mocks.writeEstimate.mockRejectedValueOnce(new Error("response lost"));
+    await expect(finalizeEstimate(command)).rejects.toThrow("Linear may have saved");
+    expect(await responseSnapshot(await readSnapshot(session.id))).toEqual(before);
+    mocks.issue.mockResolvedValueOnce({ ...issue, estimate: 2 });
+    await finalizeEstimate(command);
+    expect(mocks.writeEstimate).toHaveBeenCalledTimes(1);
+    const after = await responseSnapshot(await readSnapshot(session.id));
+    expect(after.status).toBe("ended");
+    expect(after.queue[0].finalEstimate).toBe(2);
+  });
+
+  it("does not write to Linear when the next ticket cannot load", async () => {
+    const { host, session, roundId } = await liveSession();
+    await asUser(host);
+    const next = { ...issue, id: "second", identifier: "TEST-2" };
+    mocks.issue.mockResolvedValueOnce(next);
+    await addQueueItems({
+      sessionId: session.id, userId: host.id, issueIds: [next.id],
+      policy: { stateTypes: ["unstarted"], estimateScope: "unestimated" },
+    });
+    const before = await responseSnapshot(await act(session.id, { action: "reveal" }));
+    const command = { sessionId: session.id, userId: host.id, expectedRoundId: roundId, estimate: 2 };
+    mocks.issue.mockResolvedValueOnce(issue).mockRejectedValueOnce(new Error("Cannot load TEST-2"));
+    await expect(finalizeEstimate(command)).rejects.toThrow("Cannot load TEST-2");
+    expect(mocks.writeEstimate).not.toHaveBeenCalled();
+    expect(await responseSnapshot(await readSnapshot(session.id))).toEqual(before);
+
+    mocks.issue.mockResolvedValueOnce(issue).mockResolvedValueOnce(next);
+    await finalizeEstimate(command);
+    expect(mocks.writeEstimate).toHaveBeenCalledTimes(1);
+    const after = await responseSnapshot(await readSnapshot(session.id));
+    expect(after.activeItemId).toBe(before.queue[1].id);
+  });
+
+  it("rejects stale votes and controls after a revote without changing the room", async () => {
+    const { host, session, roundId } = await liveSession();
+    await asUser(host);
+    await responseSnapshot(await act(session.id, { action: "reveal" }));
+    const before = await responseSnapshot(await act(session.id, { action: "revote" }));
+    expect((await cast(session.id, 1, roundId)).status).toBe(409);
+    for (const action of ["reveal", "revote", "finish", "refresh-issue"]) {
+      const stale = await act(session.id, { action, expectedRoundId: roundId });
+      expect(stale.status, action).toBe(409);
+    }
+    expect(await responseSnapshot(await readSnapshot(session.id))).toEqual(before);
+  });
+
+  it("only skips the round the facilitator saw", async () => {
+    const { host, session, roundId } = await liveSession();
+    await asUser(host);
+    await responseSnapshot(await act(session.id, { action: "reveal" }));
+    const before = await responseSnapshot(await act(session.id, { action: "revote" }));
+    const stale = await act(session.id, { action: "skip", expectedRoundId: roundId });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "STALE_ROUND" });
+    expect(await responseSnapshot(await readSnapshot(session.id))).toEqual(before);
+    const command = { action: "skip", expectedRoundId: before.round!.id };
+    const after = await responseSnapshot(await act(session.id, command));
+    expect(after.queue[0].status).toBe("skipped");
+    expect((await act(session.id, command)).status).toBe(409);
+    expect(mocks.writeEstimate).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])("rejects a stale round even with overwrite=%s", async (overwrite) => {
     const { host, session, roundId } = await liveSession();
     await asUser(host);
     await responseSnapshot(await act(session.id, { action: "reveal" }));
     await responseSnapshot(await act(session.id, { action: "revote" }));
+    displayedRound = (await getSessionSnapshot(session.id, host.id)).round!.id;
     const before = await responseSnapshot(await act(session.id, { action: "reveal" }));
     mocks.issue.mockClear();
     const response = await act(session.id, {

@@ -252,6 +252,7 @@ test('participant can finish the simulated queue and start a real session', asyn
   await page.screenshot({ path: testInfo.outputPath('demo-completed.png'), fullPage: true });
   expect(apiRequests).toEqual([]);
   await page.getByRole('link', { name: 'Create your first session' }).click();
-  await expect(page).toHaveURL(/\/sessions$/);
+  // The first /sessions request compiles the route on a fresh dev server (about 6s).
+  await expect(page).toHaveURL(/\/sessions$/, { timeout: 20_000 });
   await expect(page.getByRole('link', { name: 'Continue with Linear' })).toBeVisible();
 });

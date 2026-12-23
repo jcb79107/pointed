@@ -120,3 +120,21 @@ test('conflict confirmation keeps its original round after polling and stale sav
   ]);
   await expect.poll(() => refreshes).toBeGreaterThan(before + 1);
 });
+
+test('skip targets the displayed round and refreshes without retrying a stale action', async ({ page, request }) => {
+  const snapshot: SessionSnapshot = (await (await request.get(`${fixture}/api/fixture-snapshot`)).json()).snapshot;
+  const expectedRoundId = snapshot.round!.id;
+  const commands: unknown[] = [];
+  await page.route('**/api/**', route => route.fulfill({ json: { snapshot } }));
+  await page.route('**/api/sessions/*/actions', route => {
+    commands.push(route.request().postDataJSON());
+    snapshot.round!.id = 'replacement';
+    snapshot.round!.number++;
+    return route.fulfill({ status: 409, json: { code: 'STALE_ROUND', error: 'The voting round changed.' } });
+  });
+  await page.goto(`${fixture}/?screen=live`);
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.locator('.room-error')).toContainText('The voting round changed');
+  await expect(page.getByText(`Round ${snapshot.round!.number} ·`, { exact: false })).toBeVisible();
+  expect(commands).toEqual([{ action: 'skip', expectedRoundId }]);
+});

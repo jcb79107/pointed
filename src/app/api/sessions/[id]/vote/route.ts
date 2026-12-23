@@ -5,6 +5,7 @@ import { apiError, assertSameOrigin } from "@/lib/http";
 import { castVote, getSessionSnapshot } from "@/lib/sessions";
 
 const voteSchema = z.object({
+  expectedRoundId: z.string().uuid(),
   value: z.number().int().min(0).max(100),
 });
 
@@ -19,7 +20,7 @@ export async function POST(
       params,
     ]);
     const input = voteSchema.parse(await request.json());
-    await castVote({ sessionId: id, userId: user.id, value: input.value });
+    await castVote({ sessionId: id, userId: user.id, ...input });
     return Response.json({
       success: true,
       snapshot: await getSessionSnapshot(id, user.id),

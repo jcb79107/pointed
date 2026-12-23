@@ -20,8 +20,13 @@ test('account deletion confirms and preserves recovery after an error',async({pa
   await page.route('**/api/account',r=>{requests++; return r.fulfill({status:503,json:{error:'Could not delete. Try again.'}});});
   await page.route('**/api/slack/**',r=>r.fulfill({json:{connection:null}}));
   await page.goto('http://127.0.0.1:3005/?screen=settings');
-  await page.getByRole('button',{name:'Delete my account',exact:true}).click();
-  await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+  const cancel=page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true});
+  // The server-rendered button is clickable before hydration, so retry until the dialog opens.
+  await expect(async()=>{
+    await page.getByRole('button',{name:'Delete my account',exact:true}).click({timeout:1_000});
+    await expect(cancel).toBeVisible({timeout:1_000});
+  }).toPass({timeout:15_000});
+  await cancel.click();
   expect(requests).toBe(0);
   await page.getByRole('button',{name:'Delete my account',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Delete my account',exact:true}).click();

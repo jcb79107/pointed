@@ -83,7 +83,7 @@ function issue(
     teamId: team.id,
     createdAt: "2026-08-01T00:00:00Z",
     updatedAt: "2026-09-01T00:00:00Z",
-    dueDate: null,
+    dueDate: "2026-10-09",
   };
 }
 async function actor(organizationId: string = randomUUID()) {
@@ -201,6 +201,7 @@ describe("shared defaults and draft persistence", () => {
     const session = await draft(user.id, user.organizationId);
     await loadSessionAgenda(session.id, user.id, DEFAULT_TEAM_DEFAULTS);
     let snapshot = await getSessionSnapshot(session.id, user.id);
+    expect(snapshot.queue[0].dueDate).toBe("2026-10-09");
     expect(snapshot.queue.map((q) => q.linearIssueId)).toEqual(["1", "2"]);
     expect(snapshot.intake).toEqual(intake);
     mocks.resolve.mockClear();

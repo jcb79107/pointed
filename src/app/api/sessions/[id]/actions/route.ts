@@ -15,23 +15,25 @@ import {
 } from "@/lib/sessions";
 
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("reveal") }),
-  z.object({ action: z.literal("revote") }),
-  z.object({ action: z.literal("skip") }),
-  z.object({ action: z.literal("refresh-issue") }),
-  z.object({ action: z.literal("finish") }),
+  z.object({ action: z.literal("reveal"), expectedRoundId: z.string().uuid() }),
+  z.object({ action: z.literal("revote"), expectedRoundId: z.string().uuid() }),
+  z.object({ action: z.literal("skip"), expectedRoundId: z.string().uuid() }),
+  z.object({ action: z.literal("refresh-issue"), expectedRoundId: z.string().uuid() }),
+  z.object({ action: z.literal("finish"), expectedRoundId: z.string().uuid().nullable() }),
   z.object({
     action: z.literal("activate"),
+    expectedRoundId: z.string().uuid().nullable(),
     queueItemId: z.string().uuid(),
   }),
   z.object({
     action: z.literal("finalize"),
     estimate: z.number().int().nonnegative(),
     overwrite: z.boolean().optional(),
-    expectedRoundId: z.string().uuid().optional(),
+    expectedRoundId: z.string().uuid(),
   }),
   z.object({
     action: z.literal("participant-role"),
+    expectedRoundId: z.string().uuid().nullable(),
     participantUserId: z.string().uuid(),
     role: z.enum(["facilitator", "voter", "observer"]),
     votingEnabled: z.boolean().optional(),
@@ -52,24 +54,25 @@ export async function POST(
     const input = actionSchema.parse(await request.json());
     switch (input.action) {
       case "reveal":
-        await revealRound(id, user.id);
+        await revealRound(id, user.id, input.expectedRoundId);
         break;
       case "revote":
-        await revoteRound(id, user.id);
+        await revoteRound(id, user.id, input.expectedRoundId);
         break;
       case "skip":
-        await skipActiveItem(id, user.id);
+        await skipActiveItem(id, user.id, input.expectedRoundId);
         break;
       case "refresh-issue":
-        await refreshActiveIssuePreview(id, user.id);
+        await refreshActiveIssuePreview(id, user.id, input.expectedRoundId);
         break;
       case "finish":
-        await finishPokerSession(id, user.id);
+        await finishPokerSession(id, user.id, input.expectedRoundId);
         break;
       case "activate":
         await activateQueueItem({
           sessionId: id,
           userId: user.id,
+          expectedRoundId: input.expectedRoundId,
           queueItemId: input.queueItemId,
         });
         break;
@@ -86,6 +89,7 @@ export async function POST(
         await setParticipantRole({
           sessionId: id,
           actorUserId: user.id,
+          expectedRoundId: input.expectedRoundId,
           participantUserId: input.participantUserId,
           role: input.role,
           votingEnabled: input.votingEnabled,
